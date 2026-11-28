@@ -6,8 +6,8 @@ messages land in one inbox, and an AI bot answers them from the business's own i
 product photos, collect orders (name, phone, address, items), and even place the order in the business's own
 website ordering system.
 
-- Backend: this repo, FastAPI. Frontend: `next-app` (Next.js 15, React 19, Tailwind), repo `ajahi/sanchar-front`.
-- Live site: https://sanchar.utsavupahar.com. Meta app: "messenger-rag".
+- Backend: this repo, FastAPI. Frontend: `next-app` (Next.js 15, React 19, Tailwind), repo `<github-user>/<frontend-repo>`.
+- Live site: https://app.example.com. Meta app: "<meta-app-name>".
 - Working branch: **`tst/auto-reply`**. A push to it deploys (see [Deploying](#deploying)).
 
 > **New Claude session?** Read this whole file first. Then read the module docstrings: every important file
@@ -53,7 +53,7 @@ A customer message is stored by the webhook, which answers Meta right away. The 
 
 ```bash
 docker compose up -d postgres rabbitmq     # broker on localhost:5672, management UI on :15672
-#   .env: RABBITMQ_URL=amqp://nepsocial:nepsocial@localhost:5672/
+#   .env: RABBITMQ_URL=amqp://<USER>:<PASSWORD>@localhost:5672/
 python -m app.worker                       # or the compose `worker` service
 ```
 
@@ -193,10 +193,10 @@ CONFIRMED / CANCELLED / ALL. Staff call the customer, then mark the order. Statu
 
 ## 5. Kitchen integration: placing orders in the business's own website
 
-For The Cube Cafe (thecubeventure.com), with the owner's agreement. Code: `app/services/kitchen.py`, table
+For Example Cafe (example-cafe.com), with the owner's agreement. Code: `app/services/kitchen.py`, table
 `order_integrations` (migration `0011`), API `app/api/v1/kitchen.py` (`/kitchen…`).
 
-- Their site's public API (base `https://admin.thecubeventure.com/api/v1`):
+- Their site's public API (base `https://admin.example-cafe.com/api/v1`):
   - `GET product/getall?page=N&limit=40` → menu, grouped by category, 352 items
   - `GET product/getadd` → 64 delivery areas with a charge (the website's dropdown)
   - `POST order/placeorder` → guest checkout. It triggers the owner email + kitchen ticket (KOT) + staff call.
@@ -214,7 +214,7 @@ For The Cube Cafe (thecubeventure.com), with the owner's agreement. Code: `app/s
   - The server only calls hosts listed in `KITCHEN_HOSTS`.
   - The kitchen step runs in its **own DB session**: if it fails, the customer still gets the reply and the order is still saved.
   - **Every send prints a real KOT.** Test orders must be named "SANCHAR TEST - do not prepare" and cancelled by the owner.
-- Currently connected: tenant `ajahi_amit` (`93212f76-f8d5-4a77-b58f-f3538795330d`). Test orders #7378 and #7379 were placed manually.
+- Currently connected: tenant `demo_tenant` (`00000000-0000-0000-0000-000000000000`). Test orders #1001 and #1002 were placed manually.
 - **Open decision:** the frontend KITCHEN panel (settings + manual send for unmatched orders) is built in
   `next-app` but **not committed**. The owner may prefer backend-only (setup via SQL; see the cheat-sheet below).
 
@@ -251,8 +251,8 @@ Migrations: `app/db/migrations/versions/0001 … 0011`.
 | DB / auth | `DATABASE_URL`, `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` (never rotate without a migration) |
 | Meta | `META_APP_SECRET`, `INSTAGRAM_APP_ID/SECRET/REDIRECT_URI/SCOPES`, `FACEBOOK_APP_ID/REDIRECT_URI`, `*_WEBHOOK_VERIFY_TOKEN`, `WABA_TOKEN`, `WABA_PHONE_NUMBER_ID`, `WHATSAPP_CONFIG_ID` |
 | AI | `GROQ_API_KEY`, `LLM_MODEL`, `VISION_MODEL`, `HUMAN_PAUSE_MINUTES` |
-| Storage | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL` (MinIO on the VPS, shared server; it still uses default credentials, so change them). Two different addresses, see [Deploying](#deploying) |
-| Kitchen | `KITCHEN_HOSTS` (allowlist, default `admin.thecubeventure.com`) |
+| Storage | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL` (MinIO on the VPS, shared server). Two different addresses, see [Deploying](#deploying) |
+| Kitchen | `KITCHEN_HOSTS` (allowlist, default `admin.example-cafe.com`) |
 | Mail | `MAIL_*` (email verification) |
 
 ---
@@ -266,7 +266,7 @@ docker compose up -d                      # Postgres (the local container maps t
 alembic upgrade head
 uvicorn app.main:app --reload             # http://localhost:8000/docs
 ```
-**Tests:** `DATABASE_URL=postgresql+asyncpg://nepsocial:nepsocial@localhost:5435/nepsocial python -m pytest -q`.
+**Tests:** `DATABASE_URL=postgresql+asyncpg://<USER>:<PASSWORD>@localhost:5435/<DB_NAME> python -m pytest -q`.
 DB tests run inside a rolled-back transaction. **8 tests fail locally because of leftover rows in the dev DB**
 (fixed ids like `pn-1`, `m1`): admin, campaigns, fb_ingest, history_sync, ig_media, reply_pipeline::test_reply_pipeline,
 wa_ingest, webhook_ingest. Compare against that baseline. Run them with unique ids when touching that code.
@@ -279,7 +279,7 @@ history), repeated 4–8 times, counting correct behaviour.
 
 ## Deploying
 
-- Push to `tst/auto-reply` → the self-hosted GitHub runner on the VPS pulls it into `/home/ajahi/sanchar-back`
+- Push to `tst/auto-reply` → the self-hosted GitHub runner on the VPS pulls it into `/home/<user>/<app-dir>`
   and runs `docker compose up -d --build api` (container `nepsocial-api`, port 8005, DB container `nepsocial-postgres`).
 - **Migrations are NOT run by the deploy.** After a push with a new migration:
   `docker exec nepsocial-api alembic upgrade head`. Forgetting this caused a "relation does not exist" crash once.
@@ -291,18 +291,18 @@ history), repeated 4–8 times, counting correct behaviour.
 - Image is slim (~364 MB): allowlist `.dockerignore` (`app`, `scripts`, `funnels`, …), pip removed in the image.
 - **MinIO (photo storage) has two addresses, and they are not interchangeable:**
   - `S3_ENDPOINT=http://minio:9000` is where the backend **uploads**. It goes over the Docker network, container to container.
-  - `S3_PUBLIC_BASE_URL=https://minio.utsavupahar.com/sanchar` is the link **Meta fetches** photos from. It is public, behind Cloudflare.
+  - `S3_PUBLIC_BASE_URL=https://minio.example.com/<bucket>` is the link **Meta fetches** photos from. It is public, behind Cloudflare.
 
   Don't set `S3_ENDPOINT` to the public domain. Inside the containers that name resolves to `127.0.0.1`, so every
   upload fails with `Connection refused` (`POST /shop-media` → 502, and the bot has no photos to send).
-- **The `minio` container (from the utsav compose project) must be on the `nepsocial` network**, or uploads fail
+- **The `minio` container (from the other compose project) must be on the `nepsocial` network**, or uploads fail
   with `Failed to resolve 'minio'`:
   ```sh
   docker network connect nepsocial minio
   docker exec nepsocial-api python -c "import urllib.request; print(urllib.request.urlopen('http://minio:9000/minio/health/live').status)"  # 200
   ```
-  The connection is lost whenever utsav's compose recreates `minio`. To make it permanent, add `nepsocial` (as an
-  `external: true` network) to the `minio` service's `networks` in utsav's compose file.
+  The connection is lost whenever the other project's compose recreates `minio`. To make it permanent, add `nepsocial` (as an
+  `external: true` network) to the `minio` service's `networks` in the other project's compose file.
 
 ---
 
@@ -347,4 +347,4 @@ Kitchen setup without the UI: `insert into order_integrations (tenant_id, base_u
 - A "Use this chat as an example" button (copy a staff conversation into Shop Info) was proposed.
 - WhatsApp *coexistence* (business app + API on one number) needs a different signup `featureType` + `smb_app_data` sync. Not built.
 - Without `RABBITMQ_URL`, replies and background jobs run as FastAPI BackgroundTasks: a restart loses the ones in flight. Emails always do.
-- Kitchen client speaks one storefront API (thecubeventure.com's). Another site needs its own client.
+- Kitchen client speaks one storefront API (example-cafe.com's). Another site needs its own client.
