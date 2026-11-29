@@ -224,8 +224,8 @@ async def save_funnel(body: FunnelIn, admin: CurrentUser, db: Annotated[AsyncSes
 def _rule_problems(checks: list[dict]) -> list[str]:
     """Each behaviour rule checked, its examples run (services/rules.problems), and each tool name known;
     at most 5 problems."""
-    unknown = [f"Unknown tool {c.get('name')!r}: use one of {', '.join(funnels.TOOLS)}."
-               for c in checks if c.get("type") == "tool" and c.get("name") not in list(funnels.TOOLS)]
+    unknown = [f"Unknown tool {c.get('name')!r}: use one of {', '.join(funnel_md.TOOL_WHEN)}."
+               for c in checks if c.get("type") == "tool" and c.get("name") not in list(funnel_md.TOOL_WHEN)]
     return (unknown + [e for c in checks if c.get("type") == "rule" for e in rules.problems(c)])[:5]
 
 

@@ -43,6 +43,7 @@ from app.services.auto_reply import (
     build_system_prompt, expand_picks, generate_reply, photo_hint, sent_photos_note, split_long, split_photos,
 )
 from app.services import campaigns, funnels, hours, json_post, kitchen, reply_queue, rules
+from app.services.email import send_email
 from app.services.meta import CHANNELS
 from app.services.notifications import create_notification
 
@@ -361,7 +362,7 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
     closed = await funnels.closed_message(db, tenant, funnel, knowledge)  # may re-read the hours: saved by the commit below
     areas = await delivery_areas(db, tenant.id)
     catalog, spelled = await menu_catalog(db, tenant.id), await shop_spellings(db, tenant.id)
-    tool_notes = await funnels.run_tools(db, funnel, customer)
+    tool_notes = await funnels.run_tools(db, funnel, customer, convo)
 
     prior = (
         await db.execute(
@@ -411,7 +412,7 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
             await db.commit()  # kept whatever happens to the website send
             post_job = sub.id  # to the business's own API too, if it set one up (json_post)
             if "website_post" in funnel.triggers and sub.lead_id:  # into the business's own order system
-                kitchen_job = (sub.lead_id, sub.id)
+                kitchen_job = (sub.lead_id, sub.id, funnels.has_tool(funnel, "notify_superadmin"))
     try:
         await _send_reply(db, convo, account, customer, msg, reply, picks, photos, listed)
     finally:  # after the reply: the customer isn't kept waiting on the order system (5 s and more)
@@ -515,9 +516,11 @@ async def preview_reply(
     return "\n".join(x for x in [reply, *shown] if x)
 
 
-async def _send_to_kitchen(lead_id, submission_id) -> None:
+async def _send_to_kitchen(lead_id, submission_id, tell_superadmin: bool = False) -> None:
     """kitchen.auto_send in its own session: whatever fails there (the order system down, a table missing after
-    a deploy) never costs the customer their reply or the saved order. The outcome goes on the submission."""
+    a deploy) never costs the customer their reply or the saved order. The outcome goes on the submission, and
+    to the super admin by email if the funnel lists notify_superadmin."""
+    mail = None
     try:
         async with async_session_factory() as s:
             lead = await s.get(SalesLead, lead_id)
@@ -527,9 +530,28 @@ async def _send_to_kitchen(lead_id, submission_id) -> None:
                 if sub is not None and outcome != "off":
                     sub.status = outcome
                     sub.result = {k: lead.meta[k] for k in ("kitchen", "kitchen_error") if k in (lead.meta or {})}
+                if tell_superadmin and outcome != "off":
+                    mail = superadmin_mail(await s.get(Tenant, lead.tenant_id), lead, outcome)
                 await s.commit()
     except Exception:  # noqa: BLE001
         log_failure(log, "kitchen send failed for lead %s", lead_id)
+    if mail:  # no DB connection held; send_email never raises
+        if settings.superadmin_email:
+            await send_email(settings.superadmin_email, *mail)
+        else:
+            log.warning("SUPERADMIN_EMAIL is not set: not mailed: %s", mail[0])
+
+
+def superadmin_mail(tenant: Tenant, lead: SalesLead, outcome: str) -> tuple[str, str]:
+    """(subject, body) about one website send. No customer name or phone: those stay in Sanchar."""
+    meta = lead.meta or {}
+    if outcome == "sent":
+        k = meta.get("kitchen") or {}
+        number = k.get("kitchen_order_id")
+        return (f"{tenant.name}: order {number} accepted by the website",
+                f"Order {number}, total Rs {k.get('total')}, area {k.get('area')}.\nLead {lead.id}")
+    why = meta.get("kitchen_error") or "Not every item matched the menu: staff must finish it from Orders."
+    return f"{tenant.name}: an order did NOT reach the website", f"{why}\nLead {lead.id}"
 
 
 async def run_auto_reply(message_id) -> None:

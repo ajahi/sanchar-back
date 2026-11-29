@@ -271,3 +271,14 @@ def test_returning_customer_check():
     assert "delivery place" not in check(({**old, "address": "Pick up"}, 1), None)
     assert check(None, SimpleNamespace(meta={}, phone="+9779812345678")) == ""  # only typed a number: still new
     assert check(None, None) == ""
+
+
+def test_superadmin_mail_says_whether_the_website_took_the_order():
+    tenant = Tenant(name="Cube Cafe")
+    sent = SalesLead(id=uuid.uuid4(), meta={"kitchen": {"kitchen_order_id": 7400, "total": 580, "area": "bagar"}})
+    subject, body = reply_pipeline.superadmin_mail(tenant, sent, "sent")
+    assert "7400 accepted" in subject and "Rs 580" in body
+    failed = SalesLead(id=uuid.uuid4(), meta={"kitchen_error": "shop closed"})
+    subject, body = reply_pipeline.superadmin_mail(tenant, failed, "needs_staff")
+    assert "did NOT reach" in subject and "shop closed" in body
+

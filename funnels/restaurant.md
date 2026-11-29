@@ -2,14 +2,17 @@
 key: restaurant
 name: Restaurant / Food & Beverage
 label: order
-triggers: [save_order, website_post]
+triggers: [save_order]
 fields:
 - {key: name, label: name, required: true, max: 100}
 - {key: phone, label: phone, required: true, max: 50}
 - {key: address, label: 'Pick up, or their delivery place as they wrote it', required: true, max: 300}
 - {key: items, label: items with quantity, required: true, max: 500}
 - {key: requests, label: 'special request, or none', required: false, max: 300}
-tools: [returning_customer_check]
+tools:
+- {name: returning_customer_check, when: chat_start}
+- {name: website_post, when: order_confirmed}
+- {name: notify_superadmin, when: website_post_succeeded}
 checks:
 - {type: opening_hours, message: 'Hami ahile banda chau, {opens} dekhi order lina sakchau.'}
 rules:

@@ -173,9 +173,12 @@ def test_try_it_follows_the_funnels_rules(monkeypatch):
 
 def test_a_funnel_file_lists_its_tools():
     draft = funnel_md.from_md(RESTAURANT_MD)
-    assert {"type": "tool", "name": "returning_customer_check"} in draft["checks"]
-    assert "tools: [returning_customer_check]" in funnel_md.to_md(draft)
-    bad = RESTAURANT_MD.replace("[returning_customer_check]", "[returning_custmer_check]")
+    assert {"type": "tool", "name": "returning_customer_check", "when": "chat_start"} in draft["checks"]
+    assert draft["triggers"] == ["save_order", "website_post"]  # listed as a tool, run as the trigger it was
+    assert funnel_md.from_md(funnel_md.to_md(draft)) == draft
+    with pytest.raises(funnel_md.FunnelFileError, match="runs only when"):
+        funnel_md.from_md(RESTAURANT_MD.replace("when: order_confirmed", "when: chat_start"))
+    bad = RESTAURANT_MD.replace("name: returning_customer_check", "name: returning_custmer_check")
     with pytest.raises(HTTPException) as e:  # a typo stops the save, and so the deploy
         asyncio.run(funnel_from_md(FunnelFile(markdown=bad)))
     assert "Unknown tool" in e.value.detail

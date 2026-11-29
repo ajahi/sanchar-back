@@ -110,6 +110,7 @@ class Settings(BaseSettings):
     mail_from_address: str = ""
     mail_from_name: str = "Sanchar"
     email_verify_expire_hours: int = 24
+    superadmin_email: str = ""  # told about website orders (funnel tool notify_superadmin)
 
     # App
     environment: str = "development"
