@@ -170,6 +170,7 @@ def test_sync_then_auto_send(monkeypatch):
             await kitchen.auto_send(db, lead)  # the same order never twice
             assert len(posted) == 1 and posted[0]["totalAmount"] == 2 * 250 + 80
             assert (lead.meta["kitchen"]["kitchen_order_id"], kitchen.already_sent(lead)) == (7400, True)
+            assert lead.meta["kitchen_body"] == posted[0] and posted[0]["data"]["email"] == ""
 
             # a changed order with a line nobody can match waits for staff, who pick the item and send it
             lead.meta = {"order": {**order, "items": "1 chicken momo"}, "kitchen": lead.meta["kitchen"]}

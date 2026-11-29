@@ -391,6 +391,8 @@ def resolve(
 async def send(db: AsyncSession, integ: OrderIntegration, lead: SalesLead, body: dict) -> dict:
     """Place the order on the site; record it on the lead. Raises httpx.HTTPError (or ValueError if the site
     answers without success). Commits before the network call (no DB connection held while it runs)."""
+    # the exact JSON posted, saved before the call so a refused or timed-out send keeps it too
+    lead.meta = {**(lead.meta or {}), "kitchen_body": body}
     await db.commit()
     url = f"{integ.base_url.rstrip('/')}/order/placeorder"
     log.info("kitchen POST %s for lead %s: %s, area %s, total %s, request %s", url, lead.id,

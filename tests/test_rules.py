@@ -169,3 +169,13 @@ def test_try_it_follows_the_funnels_rules(monkeypatch):
     assert "DELIVERY" in hint and "Expert ma k 2nd floor" in hint
     assert out == "Chicken Dry Mix - Rs 190. Please tell which area and your name & phone number."
     assert "DELIVERY" not in bare_hint and "Delivery ki pickup?" in bare  # no rule in the file: nothing enforced
+
+
+def test_a_funnel_file_lists_its_tools():
+    draft = funnel_md.from_md(RESTAURANT_MD)
+    assert {"type": "tool", "name": "returning_customer_check"} in draft["checks"]
+    assert "tools: [returning_customer_check]" in funnel_md.to_md(draft)
+    bad = RESTAURANT_MD.replace("[returning_customer_check]", "[returning_custmer_check]")
+    with pytest.raises(HTTPException) as e:  # a typo stops the save, and so the deploy
+        asyncio.run(funnel_from_md(FunnelFile(markdown=bad)))
+    assert "Unknown tool" in e.value.detail

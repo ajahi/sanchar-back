@@ -18,13 +18,14 @@ import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.conversation import Conversation
 from app.models.customer import Customer
 from app.models.funnel import Funnel, FunnelSubmission
 from app.models.order_integration import OrderIntegration
+from app.models.sales_lead import SalesLead
 from app.models.social_account import SocialAccount
 from app.models.tenant import Tenant
 from app.services import hours, kitchen, rules
@@ -38,8 +39,8 @@ log = logging.getLogger(__name__)
 # website_post: into the business's own order system (kitchen.py), when it has one set to auto-send.
 TRIGGERS = ("save_order", "notify", "website_post")
 # opening_hours: closed (hours read from Shop Info, services/hours.py) -> no orders; its "message" says when it opens.
-# rule: a behaviour rule (services/rules.py).
-CHECKS = ("opening_hours", "rule")
+# rule: a behaviour rule (services/rules.py). tool: one of TOOLS, by "name" (the .md file's tools: list).
+CHECKS = ("opening_hours", "rule", "tool")
 # The same fields confirmed again in the same chat within this window is the bot re-stating the order, not a
 # new one. ponytail: time-based; an identical second order inside 3 hours of the first is not sent again.
 REPEAT_WINDOW = timedelta(hours=3)
@@ -71,6 +72,46 @@ async def for_tenant(db: AsyncSession, tenant: Tenant) -> Funnel:
 
 def prompt_block(funnel: Funnel) -> str:
     return funnel_block(funnel.steps, funnel.label, funnel.fields)
+
+
+async def returning_customer_check(db: AsyncSession, customer: Customer) -> str:
+    """Has this customer confirmed an order (or enquiry) before? If so, a note for the model with their name,
+    newest phone, last delivery place and how many they confirmed; "" for a new customer. What the bot does with
+    it (greet by name, don't ask again) is written in the funnel's steps.
+    ponytail: one customer per channel account (Instagram and WhatsApp count as two); cancelled orders count."""
+    last = (await db.execute(
+        select(FunnelSubmission.fields, func.count().over())
+        .where(FunnelSubmission.tenant_id == customer.tenant_id, FunnelSubmission.customer_id == customer.id)
+        .order_by(FunnelSubmission.created_at.desc())
+        .limit(1)
+    )).first()
+    lead = (await db.execute(
+        select(SalesLead.meta, SalesLead.phone)
+        .where(SalesLead.tenant_id == customer.tenant_id, SalesLead.customer_id == customer.id)
+    )).first()
+    order = ((lead.meta or {}).get("order") if lead else None) or {}  # orders from before funnels are only here
+    if not (last or order):
+        return ""
+    fields = {**order, **(last[0] if last else {})}
+    place = fields.get("address") or ""
+    if re.search(r"\bpick ?up\b|place not given", place, re.IGNORECASE):
+        place = ""
+    known = [("name", fields.get("name")), ("phone", (lead.phone if lead else None) or fields.get("phone")),
+             ("last delivery place", place), ("confirmed before", last[1] if last else None)]
+    # the customer's own words going into a note: one line, no quotes, short
+    details = ", ".join(f'{k} "{" ".join(str(v).split()).replace(chr(34), chr(39))[:120]}"' for k, v in known if v)
+    return (f"{rules.NOTE}returning_customer_check: this is a returning customer. Saved from before: {details}. "
+            "Anything they say now replaces it.")
+
+
+# What a funnel's .md may list under tools:. Each is run before every reply (not asked for by the model) and gives
+# a note for the prompt, or "". A new tool is one function above and one line here.
+TOOLS = {"returning_customer_check": returning_customer_check}
+
+
+async def run_tools(db: AsyncSession, funnel: Funnel, customer: Customer) -> list[str]:
+    names = [c.get("name") for c in funnel.checks if c.get("type") == "tool"]
+    return [note for name in names if name in TOOLS and (note := await TOOLS[name](db, customer))]
 
 
 async def closed_message(db: AsyncSession, tenant: Tenant, funnel: Funnel, knowledge: str) -> str | None:

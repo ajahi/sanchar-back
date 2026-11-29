@@ -6,6 +6,7 @@
     label: order
     triggers: [save_order, website_post]
     fields: [{key: name, label: name, required: true, max: 100}, ...]
+    tools: [returning_customer_check]     (optional; the names in services/funnels.TOOLS)
     checks: [{type: opening_hours, message: "..."}]
     rules:
       - name: Don't ask delivery or pickup again
@@ -14,12 +15,12 @@
     ---
     RESTAURANT ORDERS ...                 (the steps: what the model reads)
 
-Rules are stored with the funnel's checks ({"type": "rule", ...}), so the file round-trips: to_md(from_md(x)) == x.
+Rules and tools are stored with the funnel's checks ({"type": "rule", ...}, {"type": "tool", "name": ...}), so the file round-trips: to_md(from_md(x)) == x.
 Keep the files in the repo (funnels/*.md) for history; the super admin imports one to make it a new version.
 """
 import yaml
 
-_ORDER = ("key", "name", "label", "triggers", "fields", "checks", "rules")
+_ORDER = ("key", "name", "label", "triggers", "fields", "tools", "checks", "rules")
 
 
 class FunnelFileError(ValueError):
@@ -43,11 +44,15 @@ def from_md(text: str) -> dict:
         raise FunnelFileError("The settings must be 'name: value' lines.")
     rules = meta.pop("rules", None) or []
     checks = meta.pop("checks", None) or []
+    tools = meta.pop("tools", None) or []
+    if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
+        raise FunnelFileError("tools must be a list of tool names, like tools: [returning_customer_check].")
     if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
         raise FunnelFileError("rules must be a list, each starting with '- name:'.")
     if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
         raise FunnelFileError("checks must be a list.")
-    checks = [c for c in checks if c.get("type") != "rule"] + [{"type": "rule", **r} for r in rules]
+    checks = ([c for c in checks if c.get("type") not in ("rule", "tool")] + [{"type": "rule", **r} for r in rules]
+              + [{"type": "tool", "name": t} for t in tools])
     return {**meta, "steps": steps.strip("\n"), "checks": checks}
 
 
@@ -57,9 +62,10 @@ def to_md(funnel: dict) -> str:
     meta = {
         "key": funnel.get("key"), "name": funnel.get("name"), "label": funnel.get("label"),
         "triggers": funnel.get("triggers") or [], "fields": funnel.get("fields") or [],
-        "checks": [c for c in checks if c.get("type") != "rule"],
+        "tools": [c.get("name") for c in checks if c.get("type") == "tool"],
+        "checks": [c for c in checks if c.get("type") not in ("rule", "tool")],
         "rules": [{k: v for k, v in c.items() if k != "type"} for c in checks if c.get("type") == "rule"],
     }
-    head = yaml.safe_dump({k: meta[k] for k in _ORDER}, sort_keys=False, allow_unicode=True, width=110,
+    head = yaml.safe_dump({k: meta[k] for k in _ORDER if k != "tools" or meta[k]}, sort_keys=False, allow_unicode=True, width=110,
                           default_flow_style=None)  # word lists on one line each
     return f"---\n{head}---\n{(funnel.get('steps') or '').strip()}\n"

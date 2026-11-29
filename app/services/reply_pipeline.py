@@ -361,6 +361,7 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
     closed = await funnels.closed_message(db, tenant, funnel, knowledge)  # may re-read the hours: saved by the commit below
     areas = await delivery_areas(db, tenant.id)
     catalog, spelled = await menu_catalog(db, tenant.id), await shop_spellings(db, tenant.id)
+    tool_notes = await funnels.run_tools(db, funnel, customer)
 
     prior = (
         await db.execute(
@@ -391,7 +392,7 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
                                 funnels.prompt_block(funnel)),
             history,
             msg.content,
-            _hint(msg.content, listed, closed, areas, ruled.notes),
+            _hint(msg.content, listed, closed, areas, [*tool_notes, *ruled.notes]),
         )
     except Exception:  # noqa: BLE001 — stay quiet rather than send something wrong; a person can answer
         log.exception("LLM failed for conversation %s", convo.id)
