@@ -403,6 +403,7 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
     reply, collected = await funnels.finish_reply(db, tenant.id, funnel, reply or "", closed)
     reply = rules.finish(reply, ruled, closed)
     reply, picks = split_photos(reply, len(photos))
+    reply = funnels.greet_by_name(reply, msg.content, tool_notes)
     kitchen_job = post_job = None
     if collected:  # kept even if the reply is dropped below: the customer did give (and confirm) these details
         sub = await funnels.record(db, funnel=funnel, account=account, convo=convo, customer=customer, fields=collected)

@@ -282,3 +282,12 @@ def test_superadmin_mail_says_whether_the_website_took_the_order():
     subject, body = reply_pipeline.superadmin_mail(tenant, failed, "needs_staff")
     assert "did NOT reach" in subject and "shop closed" in body
 
+
+def test_a_returning_customer_who_says_hi_is_greeted_by_name():
+    notes = ['Note: returning_customer_check: this is a returning customer. Saved from before: name "Ram Prasad".']
+    generic = "Namaste! How can I help you today?"  # what the real model answered, with the name in its note
+    assert funnels.greet_by_name(generic, "hi", notes) == "Namaste Ram Prasad ji! How can I help you today?"
+    assert funnels.greet_by_name("Hello, we are closed.", "Hello", notes) == "Namaste Ram Prasad ji! we are closed."
+    assert funnels.greet_by_name("Namaste Ram ji! Bhannus.", "namaste", notes) == "Namaste Ram ji! Bhannus."  # once
+    assert funnels.greet_by_name(generic, "hijo ko order", notes) == generic  # not a greeting
+    assert funnels.greet_by_name(generic, "hi", []) == generic  # a new customer

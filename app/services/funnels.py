@@ -117,6 +117,26 @@ async def run_tools(db: AsyncSession, funnel: Funnel, customer: Customer) -> lis
     return [note for name in TOOLS if has_tool(funnel, name) and (note := await TOOLS[name](db, customer))]
 
 
+_GREETING = r"(?:hi+|hello+|hey+|namaste|namaskar|good (?:morning|afternoon|evening)|नमस्ते|नमस्कार)"
+_THEY_GREET = re.compile(rf"^\W*{_GREETING}(?!\w)", re.IGNORECASE)
+# only the greeting word and its punctuation: "Hello, we are closed." keeps "we are closed."
+_REPLY_GREETS = re.compile(rf"^\s*{_GREETING}(?:\s+(?:there|ji|hajur))?\s*[!,.।]+\s*", re.IGNORECASE)
+
+
+def greet_by_name(reply: str, user_text: str, tool_notes: list[str]) -> str:
+    """A returning customer who says hello is answered by name. Done here because the model, given the name,
+    still answered a real "hi" with "Namaste! How can I help you today?".
+    ponytail: only when they greet; an order sent without a hello is greeted only if the model does it."""
+    # the name as returning_customer_check wrote it into its note (quotes inside it were already replaced)
+    found = next((m for n in tool_notes if (m := re.search(r'returning_customer_check: .*?name "([^"]+)"', n))), None)
+    if not (found and reply and _THEY_GREET.match(user_text)):
+        return reply
+    name = found.group(1)
+    if name.split()[0].casefold() in reply.casefold():
+        return reply
+    return f"Namaste {name} ji! {_REPLY_GREETS.sub('', reply, count=1)}".strip()
+
+
 async def closed_message(db: AsyncSession, tenant: Tenant, funnel: Funnel, knowledge: str) -> str | None:
     """What to tell a customer who wants to order now (the business is closed), or None. The owner's closed
     switch first (every funnel, the owner's message), then the funnel's own checks."""
