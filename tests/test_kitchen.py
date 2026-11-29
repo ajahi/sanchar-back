@@ -76,15 +76,15 @@ def test_area_hint_names_the_area_however_spelt():
 
 def test_body_is_what_the_website_posts():
     order = {"name": "Ram", "phone": "+9779812345678", "address": "bagale tole", "items": "2 Buff Jhol Momo"}
-    body = kitchen.build_body(order, [(MENU[0], 2), (MENU[6], 1)], AREAS[1], "cafe@x.np")
-    assert body["data"] == {"fullName": "Ram", "address": "bagale tole", "phone": "9812345678", "email": "cafe@x.np",
+    body = kitchen.build_body(order, [(MENU[0], 2), (MENU[6], 1)], AREAS[1])
+    assert body["data"] == {"fullName": "Ram", "address": "bagale tole", "phone": "9812345678", "email": "",
                             "deliveryLocation": "bagale tole"}
     assert body["product"] == ["m1", "m7"] and body["item"][0]["quantity"] == 2
     assert (body["deliveryOption"], body["deliveryCharge"], body["totalAmount"]) == ("bagale tole", 50, 2 * 250 + 150 + 50)
-    pickup = kitchen.build_body(order, [(MENU[0], 1)], {"address": kitchen.PICKUP, "rate": 0}, None)
+    pickup = kitchen.build_body(order, [(MENU[0], 1)], {"address": kitchen.PICKUP, "rate": 0})
     assert (pickup["deliveryOption"], pickup["data"]["deliveryLocation"], pickup["totalAmount"]) == ("Pick up", "Pick-up", 250)
     assert body["item"][0]["requests"] is None  # no request: as before
-    noted = kitchen.build_body({**order, "requests": "hold the chillies"}, [(MENU[0], 2), (MENU[6], 1)], AREAS[1], None)
+    noted = kitchen.build_body({**order, "requests": "hold the chillies"}, [(MENU[0], 2), (MENU[6], 1)], AREAS[1])
     assert [i["requests"] for i in noted["item"]] == ["hold the chillies"] * 2  # the site's per-item box, every line
 
 
@@ -97,7 +97,7 @@ def test_an_unlisted_place_is_sent_with_a_note_for_staff():
         kitchen.resolve(integ, [("m1", 1)], "Lakeside")  # staff sending by hand still pick from the list
     _, loc = kitchen.resolve(integ, [("m1", 1)], "Lakeside", allow_unlisted=True)
     order = {"name": "Sita", "phone": "9801234567", "address": "Lakeside", "items": "1 Buff Jhol Momo", "requests": "piro kam"}
-    body = kitchen.build_body(order, [(MENU[0], 1)], loc, None)
+    body = kitchen.build_body(order, [(MENU[0], 1)], loc)
     assert (body["deliveryOption"], body["data"]["deliveryLocation"], body["deliveryCharge"], body["totalAmount"]) == (
         "Lakeside", "Lakeside", 0, 250)
     assert body["item"][0]["requests"] == (

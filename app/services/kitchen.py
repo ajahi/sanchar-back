@@ -345,7 +345,7 @@ def quote_order(order: dict, integ: OrderIntegration) -> dict:
     return {**quote(matched, loc), "unmatched": [line["text"] for line in p["lines"] if not line["product_id"]]}
 
 
-def build_body(order: dict, lines: list[tuple[dict, int]], location: dict, email: str | None) -> dict:
+def build_body(order: dict, lines: list[tuple[dict, int]], location: dict) -> dict:
     """What the website's guest checkout posts (its Billing page), for these menu items and delivery area."""
     pickup = location["address"] == PICKUP
     charge = 0 if pickup else int(location["rate"])
@@ -356,7 +356,7 @@ def build_body(order: dict, lines: list[tuple[dict, int]], location: dict, email
         note = f"DELIVERY AREA NOT IN OUR LIST ({location['address']}): call the customer to confirm the place and delivery charge."
         requests = f"{note} {requests}" if requests else note
     return {
-        "data": {"fullName": order["name"], "address": order["address"], "phone": phone, "email": email or "",
+        "data": {"fullName": order["name"], "address": order["address"], "phone": phone, "email": "",  # chats have none, and the business's own address confused its kitchen
                  "deliveryLocation": "Pick-up" if pickup else location["address"]},
         # the site has no note for the whole order, only one per item (its "special requests" box): on every line,
         # so whoever makes each item sees it
@@ -448,7 +448,7 @@ async def auto_send(db: AsyncSession, lead: SalesLead) -> str:
     try:
         picks = [(line["product_id"], line["quantity"]) for line in p["lines"]]
         lines, loc = resolve(integ, picks, p["location"] or order["address"], allow_unlisted=True)
-        await send(db, integ, lead, build_body(order, lines, loc, integ.email))
+        await send(db, integ, lead, build_body(order, lines, loc))
         if loc.get("unlisted"):
             await create_notification(
                 db, event="kitchen_needs_staff", tenant_id=lead.tenant_id, source_table="sales_leads", entity_id=lead.id,

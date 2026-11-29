@@ -130,7 +130,7 @@ async def order_plan(lead_id: uuid.UUID, tenant: CurrentTenant, db: Annotated[As
     body = None
     if p["location"] and all(line["product_id"] for line in p["lines"]):
         lines, loc = kitchen.resolve(integ, [(line["product_id"], line["quantity"]) for line in p["lines"]], p["location"])
-        body = kitchen.build_body(order, lines, loc, integ.email)
+        body = kitchen.build_body(order, lines, loc)
     return KitchenPlan(
         lines=[Line(**line) for line in p["lines"]], location=p["location"], send_enabled=integ.send_enabled,
         sent=lead.meta["kitchen"] if kitchen.already_sent(lead) else None, error=lead.meta.get("kitchen_error"), body=body,
@@ -150,7 +150,7 @@ async def send_order(
         lines, loc = kitchen.resolve(integ, [(line.product_id or "", line.quantity) for line in body.lines], body.location)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
-    payload = kitchen.build_body(lead.meta["order"], lines, loc, integ.email)
+    payload = kitchen.build_body(lead.meta["order"], lines, loc)
     if not integ.send_enabled:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail="Sending to the kitchen is switched off: nothing was sent. An owner can switch it on.")
