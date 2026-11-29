@@ -362,7 +362,7 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
     closed = await funnels.closed_message(db, tenant, funnel, knowledge)  # may re-read the hours: saved by the commit below
     areas = await delivery_areas(db, tenant.id)
     catalog, spelled = await menu_catalog(db, tenant.id), await shop_spellings(db, tenant.id)
-    tool_notes = await funnels.run_tools(db, funnel, customer, convo)
+    tool_notes = await funnels.run_tools(db, funnel, customer)
 
     prior = (
         await db.execute(

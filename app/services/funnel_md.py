@@ -24,7 +24,7 @@ import yaml
 _ORDER = ("key", "name", "label", "triggers", "fields", "tools", "checks", "rules")
 # Every tool a file may list, and the one condition the code runs it on. website_post is stored as a trigger.
 TOOL_WHEN = {
-    "returning_customer_check": "chat_start",  # before replies, until this chat confirms something
+    "returning_customer_check": "chat_start",  # from the first message on, before every reply
     "website_post": "order_confirmed",
     "notify_superadmin": "website_post_succeeded",  # also told when the website did not take the order
 }

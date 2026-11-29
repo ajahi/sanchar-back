@@ -44,9 +44,6 @@ CHECKS = ("opening_hours", "rule", "tool")
 # The same fields confirmed again in the same chat within this window is the bot re-stating the order, not a
 # new one. ponytail: time-based; an identical second order inside 3 hours of the first is not sent again.
 REPEAT_WINDOW = timedelta(hours=3)
-# A confirmation this recent means the customer is still in that chat: no chat_start lookup. An open conversation
-# is reused for months, so "a new conversation" would not do.
-NEW_CHAT_AFTER = timedelta(hours=6)
 
 DEFAULT = SimpleNamespace(  # a Funnel's shape, never stored
     key="general", version=0, name="General (orders and bookings)", label="order", steps=ORDER_STEPS,
@@ -108,8 +105,7 @@ async def returning_customer_check(db: AsyncSession, customer: Customer) -> str:
 
 
 # The lookups a funnel's .md may list under tools: with when: chat_start. Each gives a note for the prompt, or "".
-# The code runs them, not the model. The note stays on every reply until the chat confirms, because the order
-# summary that needs the name and phone may come many messages after the greeting.
+# The code runs them, not the model, before every reply: a customer may reorder minutes after the last order.
 TOOLS = {"returning_customer_check": returning_customer_check}
 
 
@@ -117,19 +113,8 @@ def has_tool(funnel: Funnel, name: str) -> bool:
     return any(c.get("type") == "tool" and c.get("name") == name for c in funnel.checks)
 
 
-async def run_tools(db: AsyncSession, funnel: Funnel, customer: Customer, convo: Conversation) -> list[str]:
-    names = [name for name in TOOLS if has_tool(funnel, name)]
-    if not names:
-        return []
-    confirmed = await db.scalar(
-        select(FunnelSubmission.id)
-        .where(FunnelSubmission.conversation_id == convo.id,
-               FunnelSubmission.created_at > datetime.now(timezone.utc) - NEW_CHAT_AFTER)
-        .limit(1)
-    )
-    if confirmed:
-        return []
-    return [note for name in names if (note := await TOOLS[name](db, customer))]
+async def run_tools(db: AsyncSession, funnel: Funnel, customer: Customer) -> list[str]:
+    return [note for name in TOOLS if has_tool(funnel, name) and (note := await TOOLS[name](db, customer))]
 
 
 async def closed_message(db: AsyncSession, tenant: Tenant, funnel: Funnel, knowledge: str) -> str | None:
