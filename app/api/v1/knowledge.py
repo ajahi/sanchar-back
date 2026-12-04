@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.tenant import CurrentTenant, CurrentUser, require_role
 from app.db.session import get_db
 from app.models.knowledge import KnowledgeDocument
-from app.schemas.knowledge import KnowledgeOut, Suggestion, TestIn, TestOut, TopicIn, TopicOut
+from app.schemas.knowledge import AiIn, KnowledgeOut, Suggestion, TestIn, TestOut, TopicIn, TopicOut
 from app.services.audit import record_audit
 from app.services.reply_pipeline import preview_reply
 
@@ -117,6 +117,21 @@ async def add_topic(
                        entity_type="knowledge_document", entity_id=doc.id, meta={"title": doc.title})
     await db.commit()
     return _out(doc)
+
+
+@router.put("/ai")  # before /{topic_id}, which would otherwise try to read "ai" as an id
+async def set_ai(body: AiIn, tenant: CurrentTenant, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]) -> dict:
+    """The owner's own AI auto-reply switch (Sanchar support has the same one in the admin console). It turns on only
+    once some shop info is written; turning it off is always allowed."""
+    if body.enabled and not await db.scalar(
+        select(KnowledgeDocument.id).where(KnowledgeDocument.tenant_id == tenant.id, func.length(func.trim(KnowledgeDocument.content)) > 0).limit(1)
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Add and save some shop information first.")
+    tenant.ai_auto_reply = body.enabled
+    await record_audit(db, tenant_id=tenant.id, actor_id=user.id, action="ai_auto_reply_on" if body.enabled else "ai_auto_reply_off",
+                       entity_type="tenant", entity_id=tenant.id)
+    await db.commit()
+    return {"ai_enabled": tenant.ai_auto_reply}
 
 
 @router.put("/{topic_id}", response_model=TopicOut)

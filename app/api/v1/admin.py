@@ -156,7 +156,7 @@ async def set_tenant_ai(
     admin: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict:
-    """Switch a tenant's AI auto-reply on/off. Platform-only: tenants can no longer change it."""
+    """Switch a tenant's AI auto-reply on/off (the tenant's owner/admin has the same switch: PUT /knowledge/ai)."""
     tenant = await db.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="Tenant not found")
