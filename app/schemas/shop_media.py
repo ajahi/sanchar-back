@@ -29,6 +29,8 @@ class ShopMediaOut(BaseModel):
     caption: Optional[str] = None
     permalink: Optional[str] = None
     ig_media_id: Optional[str] = None  # the Instagram post id (imported posts, and photos posted from Sanchar)
+    fb_post_id: Optional[str] = None  # photos posted to a Facebook Page from Sanchar
+    fb_permalink: Optional[str] = None
     in_stock: bool
     campaign_id: Optional[uuid.UUID] = None
     sort_order: int = 0
@@ -58,6 +60,11 @@ class TagSuggestion(BaseModel):
 class PostIn(BaseModel):
     caption: str = Field(default="", max_length=2200)  # Instagram's caption limit
     account_id: uuid.UUID | None = None  # where to post, from /instagram-targets
+
+
+class FacebookTargetOut(BaseModel):
+    account_id: uuid.UUID
+    page_name: str | None
 
 
 class InstagramTargetOut(BaseModel):

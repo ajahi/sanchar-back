@@ -35,6 +35,8 @@ class ShopMedia(UUIDPKMixin, TimestampMixin, Base):
     caption: Mapped[Optional[str]] = mapped_column(Text)
     permalink: Mapped[Optional[str]] = mapped_column(Text)
     posted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    fb_post_id: Mapped[Optional[str]] = mapped_column(String(64))  # set once posted to a Facebook Page
+    fb_permalink: Mapped[Optional[str]] = mapped_column(Text)
 
     in_stock: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
 

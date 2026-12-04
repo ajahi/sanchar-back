@@ -23,9 +23,9 @@ from app.db.session import get_db
 from app.api.v1.campaigns import own_campaign
 from app.models.shop_media import ShopMedia
 from app.models.social_account import SocialAccount
-from app.schemas.shop_media import InstagramTargetOut, PostIn, ShopMediaOut, ShopMediaPatch, TagSuggestion
+from app.schemas.shop_media import FacebookTargetOut, InstagramTargetOut, PostIn, ShopMediaOut, ShopMediaPatch, TagSuggestion
 from app.services import storage, vision
-from app.services.meta import instagram, publishing
+from app.services.meta import facebook, instagram, publishing
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/shop-media", tags=["shop-media"])
@@ -151,6 +151,33 @@ async def instagram_targets(tenant: CurrentTenant, db: Annotated[AsyncSession, D
     ]
 
 
+async def _facebook_pages(db: AsyncSession, tenant_id: uuid.UUID) -> list[SocialAccount]:
+    return list(
+        (
+            await db.execute(
+                select(SocialAccount)
+                .where(
+                    SocialAccount.tenant_id == tenant_id,
+                    SocialAccount.platform == "facebook",
+                    SocialAccount.status == "active",
+                    SocialAccount.access_token_encrypted.isnot(None),
+                )
+                .order_by(SocialAccount.created_at)
+            )
+        ).scalars()
+    )
+
+
+@router.get(
+    "/facebook-targets",
+    response_model=list[FacebookTargetOut],
+    dependencies=[Depends(require_role("owner", "admin"))],
+)
+async def facebook_targets(tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]) -> list[FacebookTargetOut]:
+    """The connected Facebook Pages a photo can be posted to."""
+    return [FacebookTargetOut(account_id=a.id, page_name=a.account_name) for a in await _facebook_pages(db, tenant.id)]
+
+
 @router.post(
     "",
     response_model=ShopMediaOut,
@@ -232,6 +259,48 @@ async def post_to_instagram(
     log.info("posted media %s to instagram: post %s %s", row.id, post["id"], post["permalink"])
     row.ig_media_id, row.permalink = post["id"], post["permalink"]
     row.caption, row.posted_at = caption or row.caption, datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+@router.post(
+    "/{media_id}/facebook",
+    response_model=ShopMediaOut,
+    dependencies=[Depends(require_role("owner", "admin"))],
+)
+async def post_to_facebook(
+    media_id: uuid.UUID, body: PostIn, tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]
+) -> ShopMedia:
+    """Post an uploaded photo on a connected Facebook Page (pages_manage_posts) and keep the post id and link."""
+    row = await own_media(db, tenant.id, media_id)
+    if row.source != "upload":
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Only photos uploaded in Sanchar can be posted.")
+    if row.fb_post_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This photo is already on Facebook.")
+    pages = await _facebook_pages(db, tenant.id)
+    if body.account_id is not None:
+        pages = [a for a in pages if a.id == body.account_id]
+    if len(pages) != 1:  # never guess between Pages
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Choose a Facebook Page." if pages else "Connect your Facebook Page first.")
+    caption = body.caption.strip()
+    try:
+        post = await facebook.publish_photo(decrypt_token(pages[0].access_token_encrypted), pages[0].external_account_id, row.url, caption)
+    except httpx.HTTPStatusError as exc:
+        try:
+            why = exc.response.json()["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            why = f"HTTP {exc.response.status_code}"
+        log.warning("facebook post failed for tenant %s: %s", tenant.id, exc.response.text[:300])
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Facebook refused the post: {why}. If it is about permission, connect Facebook again.",
+        )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Facebook is not responding. Check the Page before trying again.")
+    log.info("posted media %s to facebook page %s: post %s", row.id, pages[0].external_account_id, post["id"])
+    row.fb_post_id, row.fb_permalink = post["id"], post["permalink"]
+    row.caption = caption or row.caption
     await db.commit()
     await db.refresh(row)
     return row
