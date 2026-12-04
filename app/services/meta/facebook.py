@@ -157,6 +157,18 @@ async def fetch_linked_instagram(access_token: str, page_id: str) -> str | None:
         return None
 
 
+async def fetch_instagram_username(access_token: str, ig_id: str) -> str | None:
+    """@name of the Instagram account linked to a Page (needs instagram_basic), or None."""
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT, verify=SSL_CTX) as client:
+            resp = await client.get(f"{GRAPH_BASE}/{API_VERSION}/{ig_id}", params={"fields": "username"}, headers=_auth(access_token))
+            resp.raise_for_status()
+            return resp.json().get("username")
+    except httpx.HTTPError as exc:
+        log.warning("linked instagram username lookup failed for %s: %r", ig_id, exc)
+        return None
+
+
 async def _send(access_token: str, page_id: str, recipient_psid: str, message: dict) -> dict:
     # RESPONSE = a reply inside the 24h window after the customer's last message; outside it Meta
     # answers 400 (code 10 / subcode 2018278), which the inbox surfaces as a 502 with Meta's text.

@@ -148,11 +148,12 @@ async def send_image(access_token: str, ig_account_id: str, recipient_igsid: str
 
 
 # ---- Publishing (instagram_business_content_publish) ----
-async def publish_image(access_token: str, ig_account_id: str, image_url: str, caption: str) -> dict:
+async def publish_image(access_token: str, ig_account_id: str, image_url: str, caption: str, graph_base: str = GRAPH_BASE) -> dict:
     """Post one photo to the feed. Instagram only takes photos by public url (it downloads the file), so:
     create a container from the url, wait until Instagram has fetched it, publish it.
+    graph_base: graph.facebook.com when the token is a Facebook Page's (the account is linked to that Page).
     Returns {"id": post id, "permalink": post url or None}."""
-    base = f"{GRAPH_BASE}/{API_VERSION}"
+    base = f"{graph_base}/{API_VERSION}"
     auth = {"Authorization": f"Bearer {access_token}"}
     async with httpx.AsyncClient(timeout=httpx.Timeout(60.0), verify=SSL_CTX) as client:
         resp = await client.post(f"{base}/{ig_account_id}/media", params={"image_url": image_url, "caption": caption}, headers=auth)

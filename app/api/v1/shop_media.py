@@ -23,9 +23,9 @@ from app.db.session import get_db
 from app.api.v1.campaigns import own_campaign
 from app.models.shop_media import ShopMedia
 from app.models.social_account import SocialAccount
-from app.schemas.shop_media import PostIn, ShopMediaOut, ShopMediaPatch, TagSuggestion
+from app.schemas.shop_media import InstagramTargetOut, PostIn, ShopMediaOut, ShopMediaPatch, TagSuggestion
 from app.services import storage, vision
-from app.services.meta import instagram
+from app.services.meta import instagram, publishing
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/shop-media", tags=["shop-media"])
@@ -137,6 +137,20 @@ async def list_media(tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(
     return [*uploads, *ig]
 
 
+@router.get(
+    "/instagram-targets",
+    response_model=list[InstagramTargetOut],
+    dependencies=[Depends(require_role("owner", "admin"))],
+)
+async def instagram_targets(tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]) -> list[InstagramTargetOut]:
+    """The Instagram accounts a photo can be posted to: connected directly, or linked to a connected Facebook Page."""
+    return [
+        InstagramTargetOut(account_id=t.account.id, username=await publishing.username(t),
+                           page_name=t.account.account_name if t.via_page else None)
+        for t in await publishing.targets(db, tenant.id)
+    ]
+
+
 @router.post(
     "",
     response_model=ShopMediaOut,
@@ -185,19 +199,17 @@ async def upload_media(
 async def post_to_instagram(
     media_id: uuid.UUID, body: PostIn, tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> ShopMedia:
-    """Post an uploaded photo to the shop's Instagram feed (instagram_business_content_publish) and keep the
+    """Post an uploaded photo to the shop's Instagram feed (see services/meta/publishing for the two routes) and keep the
     post id and link on it. The owner then boosts that post in Instagram; chats from the ad carry its ad id."""
     row = await own_media(db, tenant.id, media_id)
     if row.source != "upload":  # Instagram downloads the photo, so it must be one on our public storage
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Only photos uploaded in Sanchar can be posted.")
     if row.ig_media_id:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This photo is already posted.")
-    account = await _instagram_account(db, tenant.id)
-    if account is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Connect your Instagram account first.")
+    target = await publishing.pick(db, tenant.id, body.account_id)
     caption = body.caption.strip()
     try:
-        post = await instagram.publish_image(decrypt_token(account.access_token_encrypted), account.external_account_id, row.url, caption)
+        post = await publishing.publish(target, row.url, caption)
     except httpx.HTTPStatusError as exc:  # Meta says why (missing permission, bad image...): pass it on
         try:
             error = exc.response.json()["error"]
@@ -213,7 +225,7 @@ async def post_to_instagram(
             )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Instagram refused the post: {why}. If it is about permission, log in with Instagram again.",
+            detail=f"Instagram refused the post: {why}. If it is about permission, connect {'Facebook' if target.via_page else 'Instagram'} again.",
         )
     except httpx.HTTPError:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Instagram is not responding. Try again.")

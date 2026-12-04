@@ -39,6 +39,7 @@ class CampaignOut(BaseModel):
 class PublishIn(BaseModel):
     media_id: uuid.UUID  # one of the shop's uploaded photos
     caption: str = Field(default="", max_length=2200)  # Instagram's caption limit
+    account_id: uuid.UUID | None = None  # where to post; not needed when there is only one choice
 
 
 class LinkOut(BaseModel):

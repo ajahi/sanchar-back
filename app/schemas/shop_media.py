@@ -57,6 +57,13 @@ class TagSuggestion(BaseModel):
 
 class PostIn(BaseModel):
     caption: str = Field(default="", max_length=2200)  # Instagram's caption limit
+    account_id: uuid.UUID | None = None  # where to post, from /instagram-targets
+
+
+class InstagramTargetOut(BaseModel):
+    account_id: uuid.UUID
+    username: str | None
+    page_name: str | None  # set when it is reached through a Facebook Page
 
 
 class SendMediaIn(BaseModel):

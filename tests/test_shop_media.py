@@ -78,6 +78,71 @@ def test_post_to_instagram(monkeypatch) -> None:
     asyncio.run(run())
 
 
+def test_post_through_a_facebook_page(monkeypatch) -> None:
+    """No Instagram login: the photo goes to the Page's linked Instagram with the Page token on graph.facebook.com;
+    two linked accounts need a choice."""
+    import asyncio
+
+    import pytest
+    from fastapi import HTTPException
+
+    from app.api.v1 import shop_media as api
+    from app.core.security import encrypt_token
+    from app.db.session import async_session_factory
+    from app.models.shop_media import ShopMedia
+    from app.models.social_account import SocialAccount
+    from app.models.tenant import Tenant
+    from app.schemas.shop_media import PostIn
+
+    posted: list[tuple] = []
+
+    async def fake_publish(token, account_id, url, caption, graph_base="direct"):
+        posted.append((token, account_id, graph_base))
+        return {"id": f"post-{len(posted)}", "permalink": None}
+
+    async def fake_username(token, ig_id):
+        return f"name_of_{ig_id}"
+
+    monkeypatch.setattr(api.instagram, "publish_image", fake_publish)
+    monkeypatch.setattr(api.publishing.facebook, "fetch_instagram_username", fake_username)
+
+    def page(t, n, ig):
+        return SocialAccount(tenant_id=t.id, platform="facebook", external_account_id=f"page-{n}", account_name=f"Page {n}",
+                             access_token_encrypted=encrypt_token(f"page-token-{n}"), meta={"linked_instagram_id": ig})
+
+    async def run() -> None:
+        async with async_session_factory() as db:
+            db.commit = db.flush
+            t = Tenant(name="Page T")
+            db.add(t)
+            await db.flush()
+            photos = [ShopMedia(tenant_id=t.id, source="upload", url=f"https://storage/{i}.jpg") for i in range(2)]
+            db.add_all([*photos, page(t, 0, None)])  # a Page with no Instagram linked is not a destination
+            await db.flush()
+            with pytest.raises(HTTPException) as e:
+                await api.post_to_instagram(photos[0].id, PostIn(), t, db)
+            assert e.value.status_code == 409
+
+            first = page(t, 1, "ig-a")
+            db.add(first)
+            await db.flush()
+            await api.post_to_instagram(photos[0].id, PostIn(), t, db)
+            assert posted == [("page-token-1", "ig-a", api.publishing.facebook.GRAPH_BASE)]
+
+            second = page(t, 2, "ig-b")
+            db.add(second)
+            await db.flush()
+            with pytest.raises(HTTPException) as e:
+                await api.post_to_instagram(photos[1].id, PostIn(), t, db)
+            assert e.value.status_code == 409 and len(posted) == 1
+            assert [(x.username, x.page_name) for x in await api.instagram_targets(t, db)] == [("name_of_ig-a", "Page 1"), ("name_of_ig-b", "Page 2")]
+            await api.post_to_instagram(photos[1].id, PostIn(account_id=second.id), t, db)
+            assert posted[-1][:2] == ("page-token-2", "ig-b")
+            await db.rollback()
+
+    asyncio.run(run())
+
+
 def test_clean_tags_and_vision_parse() -> None:
     from app.schemas.shop_media import MAX_TAGS, ShopMediaPatch, clean_tags
     from app.services.vision import parse
