@@ -186,18 +186,20 @@ async def publish_photo(access_token: str, page_id: str, image_url: str, caption
         return {"id": post_id, "permalink": link}
 
 
-async def _send(access_token: str, page_id: str, recipient_psid: str, message: dict) -> dict:
+async def _send(access_token: str, page_id: str, recipient_psid: str, message: dict, human_agent: bool = False) -> dict:
     # RESPONSE = a reply inside the 24h window after the customer's last message; outside it Meta
     # answers 400 (code 10 / subcode 2018278), which the inbox surfaces as a 502 with Meta's text.
-    body = {"recipient": {"id": recipient_psid}, "messaging_type": "RESPONSE", "message": message}
+    # human_agent: a person's reply between 24h and 7 days (Human Agent feature). Never for AI or automated sends.
+    kind = {"messaging_type": "MESSAGE_TAG", "tag": "HUMAN_AGENT"} if human_agent else {"messaging_type": "RESPONSE"}
+    body = {"recipient": {"id": recipient_psid}, **kind, "message": message}
     return await http_client.request_json(
         "POST", f"{GRAPH_BASE}/{API_VERSION}/{page_id}/messages", json=body, headers=_auth(access_token)
     )
 
 
-async def send_text(access_token: str, page_id: str, recipient_psid: str, text: str) -> dict:
+async def send_text(access_token: str, page_id: str, recipient_psid: str, text: str, human_agent: bool = False) -> dict:
     """Send a text message from the Page. Returns {recipient_id, message_id}."""
-    return await _send(access_token, page_id, recipient_psid, {"text": text})
+    return await _send(access_token, page_id, recipient_psid, {"text": text}, human_agent)
 
 
 async def send_image(access_token: str, page_id: str, recipient_psid: str, image_url: str) -> dict:

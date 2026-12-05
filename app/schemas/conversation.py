@@ -36,6 +36,7 @@ class MessageOut(BaseModel):
     ai_generated: bool
     created_at: datetime
     sender_name: Optional[str] = None  # the staff member who sent it (agent messages only)
+    human_agent: bool = False
 
 
 class ReplyIn(BaseModel):

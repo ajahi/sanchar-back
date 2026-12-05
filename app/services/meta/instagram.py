@@ -128,9 +128,11 @@ async def subscribe_to_messages(access_token: str) -> None:
         resp.raise_for_status()
 
 
-async def send_text(access_token: str, ig_account_id: str, recipient_igsid: str, text: str) -> dict:
+async def send_text(access_token: str, ig_account_id: str, recipient_igsid: str, text: str, human_agent: bool = False) -> dict:
     """Send a text DM from the business account. Returns {recipient_id, message_id}."""
     body = {"recipient": {"id": recipient_igsid}, "message": {"text": text}}
+    if human_agent:  # a person's reply between 24h and 7 days (Human Agent feature). Never for AI or automated sends.
+        body |= {"messaging_type": "MESSAGE_TAG", "tag": "HUMAN_AGENT"}
     return await http_client.request_json(
         "POST", f"{GRAPH_BASE}/{API_VERSION}/{ig_account_id}/messages", json=body, headers=_bearer(access_token)
     )

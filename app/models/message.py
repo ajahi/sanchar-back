@@ -51,3 +51,8 @@ class Message(UUIDPKMixin, CreatedAtMixin, Base):
     ai_generated: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false"), nullable=False
     )
+
+    @property
+    def human_agent(self) -> bool:
+        """Sent by a person after 24h, under Meta's Human Agent tag."""
+        return bool((self.meta or {}).get("human_agent"))
