@@ -42,3 +42,16 @@ def test_tag_only_when_asked(monkeypatch, channel) -> None:
     asyncio.run(channel.send_text("t", "biz", "cust", "hi", human_agent=True))
     assert "tag" not in bodies[0]
     assert (bodies[1]["messaging_type"], bodies[1]["tag"]) == ("MESSAGE_TAG", "HUMAN_AGENT")
+
+
+def test_meta_refusal_reaches_the_browser() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    @app.get("/_test_refused")
+    async def refused():
+        raise HTTPException(502, "meta says no")
+
+    r = TestClient(app).get("/_test_refused")
+    assert (r.status_code, r.json()["detail"]) == (424, "meta says no")

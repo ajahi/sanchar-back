@@ -16,9 +16,11 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException
 
 from app.api.v1 import api_router
 from app.db.session import get_db
@@ -36,6 +38,15 @@ app = FastAPI(title="NepSocial Backend", version="0.1.0", lifespan=lifespan)
 
 app.add_exception_handler(Exception, global_exception_handler)
 app.include_router(api_router)
+
+
+@app.exception_handler(HTTPException)
+async def readable_upstream_errors(request: Request, exc: HTTPException):
+    """Cloudflare swaps a 502 for its own HTML page, which loses Meta's reason: send those as 424 instead."""
+    if exc.status_code == 502:
+        logging.getLogger(__name__).warning("upstream refused %s %s: %s", request.method, request.url.path, exc.detail)
+        exc = HTTPException(424, exc.detail, exc.headers)
+    return await http_exception_handler(request, exc)
 
 
 @app.get("/health", tags=["health"])

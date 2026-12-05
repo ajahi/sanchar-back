@@ -236,6 +236,7 @@ async def reply(
             **({"human_agent": True} if human_agent else {}),
         )
     except httpx.HTTPStatusError as exc:
+        log.warning("%s reply failed (%s, human_agent=%s): %s", account.platform, exc.response.status_code, human_agent, exc.response.text[:500])
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.response.text[:500])
     except httpx.HTTPError:
         raise HTTPException(
