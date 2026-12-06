@@ -33,7 +33,7 @@ from app.schemas.auth import (
     TokenPair,
     VerifyRequest,
 )
-from app.services.email import send_verification_email
+from app.services.email import send_signup_notice, send_verification_email
 from app.services.rbac import get_roles_by_names
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -164,6 +164,7 @@ async def register(
             status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
         )
     _queue_verification(bg, user)
+    bg.add_task(send_signup_notice, "email", body.name, email, body.business_name)
     return {"detail": "Confirmation email sent"}
 
 

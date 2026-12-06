@@ -51,6 +51,7 @@ from app.schemas.social_account import (
     WhatsAppSignupIn,
 )
 from app.services.audit import record_audit
+from app.services.email import send_signup_notice
 from app.api.v1.webhooks import backfill_recent_conversations
 from app.services.meta import facebook, instagram, whatsapp
 from app.services.rbac import get_roles_by_names
@@ -895,6 +896,9 @@ async def instagram_finish(
     if not ig_user_id:
         return _redirect_to_frontend(ig_error="no_account_id")
 
+    first_time = user is None and not await db.scalar(
+        select(SocialAccount.id).where(SocialAccount.platform == PLATFORM, SocialAccount.external_account_id == ig_user_id)
+    )
     try:
         tenant, owner, account = await _get_or_create_account(
             db,
@@ -928,6 +932,8 @@ async def instagram_finish(
     # After the redirect is sent: subscribe the account to DM webhooks (without it, new DMs never
     # arrive), then seed the inbox (Graph's conversations call takes ~5s; the 5s poll picks it up).
     await reply_queue.run_later(background_tasks, _after_login, account_id=account.id)
+    if first_time:
+        background_tasks.add_task(send_signup_notice, "Instagram login", username, f"@{username} (Instagram id {ig_user_id})")
 
     # Mint our own session and hand it to the dashboard via an httpOnly cookie.
     token = create_access_token(

@@ -55,3 +55,21 @@ def test_meta_refusal_reaches_the_browser() -> None:
 
     r = TestClient(app).get("/_test_refused")
     assert (r.status_code, r.json()["detail"]) == (424, "meta says no")
+
+
+def test_signup_notice(monkeypatch) -> None:
+    from app.core.config import settings
+    from app.services import email
+
+    sent = []
+
+    async def fake(to, subject, body):
+        sent.append((to, subject, body))
+
+    monkeypatch.setattr(email, "send_email", fake)
+    monkeypatch.setattr(settings, "signup_notify_email", "")
+    asyncio.run(email.send_signup_notice("email", "Asha", "a@x.np", "Asha Shop"))
+    assert sent == []
+    monkeypatch.setattr(settings, "signup_notify_email", "boss@x.np")
+    asyncio.run(email.send_signup_notice("email", "Asha", "a@x.np", "Asha Shop"))
+    assert sent[0][0] == "boss@x.np" and "Asha Shop" in sent[0][1] and "a@x.np" in sent[0][2]

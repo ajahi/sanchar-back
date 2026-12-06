@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     mail_from_name: str = "Sanchar"
     email_verify_expire_hours: int = 24
     superadmin_email: str = ""  # told about website orders (funnel tool notify_superadmin)
+    signup_notify_email: str = ""  # told about each new workspace (email or Instagram sign-up); empty = nobody
 
     # App
     environment: str = "development"

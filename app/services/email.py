@@ -47,6 +47,18 @@ async def send_verification_email(to: str, name: str, token: str) -> None:
     )
 
 
+async def send_signup_notice(how: str, name: str, who: str, business: str = "") -> None:
+    """Tells the operator someone just signed up (SIGNUP_NOTIFY_EMAIL). Never includes a password."""
+    if not settings.signup_notify_email:
+        return
+    await send_email(
+        settings.signup_notify_email,
+        f"New Sanchar sign-up: {business or name}",
+        f"Someone just registered on Sanchar.\n\nVia: {how}\nName: {name}\nBusiness: {business or '-'}\n"
+        f"Contact: {who}\n",
+    )
+
+
 async def send_staff_invite_email(to: str, name: str, tenant_name: str, role: str, token: str) -> None:
     """Tells a new teammate they were added; the link confirms the address and signs them in."""
     base = settings.frontend_url.rstrip("/")
