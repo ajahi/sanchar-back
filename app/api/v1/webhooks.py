@@ -17,12 +17,14 @@ The flow for one inbound message (ingest_event):
 """
 
 import asyncio
+import hmac
 import json
 import logging
 import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from typing import Annotated
 
 from fastapi import (
@@ -35,6 +37,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import PlainTextResponse
+import httpx
 from pydantic_core import from_json
 from sqlalchemy import case, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -55,6 +58,7 @@ from app.services.leads import capture_lead
 from app.services.notifications import create_notification
 from app.services import reply_queue
 from app.services.reply_pipeline import dispatch_reply
+from app.services.http_client import SSL_CTX
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 log = logging.getLogger(__name__)
@@ -700,6 +704,28 @@ async def ingest_whatsapp_message(
     return (convo.id, inserted) if inserted else None
 
 
+def for_bot(payload: dict) -> bool:
+    """A WhatsApp payload with a document in it, when the product bot is configured (settings.wa_bot_*)."""
+    return bool(settings.wa_bot_url and settings.wa_bot_secret) and any(
+        m.get("type") == "document"
+        for e in payload.get("entry", []) for c in e.get("changes", []) for m in (c.get("value") or {}).get("messages", [])
+    )
+
+
+async def forward_to_bot(raw: bytes) -> None:
+    """Pass Meta's payload on unchanged, signed like Meta signs it but with the bot's own secret (the bot never
+    holds our Meta app secret). The bot ignores senders it doesn't know, so a mixed batch is safe to pass whole.
+    ponytail: no retry; if the bot is down the failure is logged here and the intern resends the video."""
+    sig = "sha256=" + hmac.new(settings.wa_bot_secret.encode(), raw, sha256).hexdigest()
+    try:
+        async with httpx.AsyncClient(verify=SSL_CTX, timeout=15) as client:
+            r = await client.post(settings.wa_bot_url, content=raw, headers={
+                "X-Hub-Signature-256": sig, "Content-Type": "application/json", "User-Agent": "sanchar-forward/1"})
+            r.raise_for_status()
+    except httpx.HTTPError:
+        log_failure(log, "forward to product bot failed")
+
+
 @router.post("/instagram")
 @router.post("/facebook")
 async def receive(
@@ -720,6 +746,8 @@ async def receive(
     obj = payload.get("object")
     if obj not in ("instagram", "page", "whatsapp_business_account"):
         return {"status": "ignored"}
+    if for_bot(payload):  # product videos sent as documents; still ingested below like any message
+        bg.add_task(forward_to_bot, raw)
     # Confirmed by the broker = durable: the worker ingests it (and retries), so a busy DB pool can't lose it.
     if await reply_queue.publish_webhook(raw):
         return {"status": "ok"}

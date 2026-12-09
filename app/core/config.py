@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # Connect WhatsApp button (Embedded Signup): App → Facebook Login for Business → Configurations →
     # the "WhatsApp Embedded Signup" one's id. Empty = only the link-by-id form.
     whatsapp_config_id: str = ""
+    # Product bot (separate service, bot.utsavupahar.com): every WhatsApp payload holding a document is also posted
+    # to WA_BOT_URL, signed with WA_BOT_SECRET (= the bot's WA_APP_SECRET); the bot ignores senders it doesn't
+    # know. Sanchar still ingests everything as before. Either empty = off.
+    wa_bot_url: str = ""
+    wa_bot_secret: str = ""
 
     # Where the callback sends the browser after a successful connect/login
     frontend_url: str = "http://localhost:3000"
