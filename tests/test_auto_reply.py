@@ -42,6 +42,12 @@ def test_no_rewrite_when_reply_is_clean_or_customer_wrote_devanagari(monkeypatch
     assert _run(monkeypatch, "मूल्य कति हो?", ["रु ३०० हो।"]) == ("रु ३०० हो।", 1)
 
 
+def test_accent_marks_dropped_from_roman_nepali(monkeypatch):
+    assert _run(monkeypatch, "number?", ["hāmro number 061-417004 ma samparka garnuhos 🙏"])[0] == \
+        "hamro number 061-417004 ma samparka garnuhos 🙏"
+    assert "Hindi" in auto_reply.build_system_prompt("x")  # the no-Hindi-words rule is in the prompt
+
+
 def test_photo_list_in_prompt_and_labels_split_out():
     p = auto_reply.build_system_prompt("Kurtha Rs 1800", photos=[("Red Kurtha", ["red", "tihar"]), (None, ["chura"])])
     assert "P1 Red Kurtha [red, tihar]" in p and "P2 Untitled photo [chura]" in p and "[photo:P1]" in p
