@@ -22,6 +22,7 @@ from app.core.config import settings
 log = logging.getLogger(__name__)
 
 QUEUE, RETRY, DEAD = "replies", "replies.retry", "replies.dead"
+WAIT = "replies.wait"  # a new job sits here reply_delay_seconds, then dead-letters into replies
 TASKS, TASKS_DEAD = "tasks", "tasks.dead"
 WEBHOOKS, WEBHOOKS_RETRY, WEBHOOKS_DEAD = "webhooks", "webhooks.retry", "webhooks.dead"
 _WEBHOOK_TIMEOUT = 5  # the API waits this long for the broker before it ingests inline; Meta is waiting on the 200
@@ -41,12 +42,16 @@ async def declare(channel: aio_pika.abc.AbstractChannel) -> None:
     """Idempotent; publisher and worker both call it, so start order does not matter."""
     for name in (QUEUE, DEAD, TASKS, TASKS_DEAD, WEBHOOKS, WEBHOOKS_DEAD):
         await channel.declare_queue(name, durable=True)
-    for retry, back in ((RETRY, QUEUE), (WEBHOOKS_RETRY, WEBHOOKS)):
+    for retry, back, seconds in (
+        (RETRY, QUEUE, settings.reply_retry_seconds),
+        (WEBHOOKS_RETRY, WEBHOOKS, settings.reply_retry_seconds),
+        (WAIT, QUEUE, settings.reply_delay_seconds),
+    ):
         await channel.declare_queue(
             retry,
             durable=True,
             arguments={
-                "x-message-ttl": settings.reply_retry_seconds * 1000,
+                "x-message-ttl": seconds * 1000,
                 "x-dead-letter-exchange": "",
                 "x-dead-letter-routing-key": back,
             },
@@ -91,7 +96,7 @@ async def _publish(message: aio_pika.Message, queue: str, timeout: float = _PUBL
 
 async def publish(message_id) -> bool:
     """True once the broker has confirmed the job; False = nobody has it, run the reply in-process."""
-    return await _publish(job(message_id), QUEUE)
+    return await _publish(job(message_id), WAIT if settings.reply_delay_seconds > 0 else QUEUE)
 
 
 def webhook_job(raw: bytes, attempts: int = 0) -> aio_pika.Message:

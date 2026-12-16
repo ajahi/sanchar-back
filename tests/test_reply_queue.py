@@ -108,3 +108,18 @@ def test_dispatch_reply_falls_back_only_when_publish_fails(monkeypatch) -> None:
         ran.clear()
         asyncio.run(reply_pipeline.dispatch_reply("m1"))
         assert ran == expected
+
+
+def test_new_jobs_wait_before_the_worker_sees_them(monkeypatch) -> None:
+    sent: list = []
+
+    async def fake_publish(message, queue, timeout=0):
+        sent.append(queue)
+        return True
+
+    monkeypatch.setattr(reply_queue, "_publish", fake_publish)
+    for delay, queue in ((3, reply_queue.WAIT), (0, reply_queue.QUEUE)):
+        monkeypatch.setattr(reply_queue.settings, "reply_delay_seconds", delay)
+        sent.clear()
+        asyncio.run(reply_queue.publish("m1"))
+        assert sent == [queue]

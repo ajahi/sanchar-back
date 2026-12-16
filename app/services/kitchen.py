@@ -214,6 +214,38 @@ def sound(word: str) -> str:
     return re.sub(r"(.)\1+", r"\1", re.sub(r"[aeiouyw]", "", w))
 
 
+# Nepali verbs a customer asks the shop with ("pathaidenu hai", "gardenuna", "thapdenu"). A sound match can make one
+# look like a dish ("gardenuna" -> "grdn" -> Garden Fresh Salad), so a word that is, or sounds like, stem + ending is
+# chat. "na" + stem is not wanting it ("nahaldenu"). Built once: about 1,500 forms and their sounds.
+_VERB_STEMS = (
+    "gar gari pathai pathau milai milau her heri lag lagi purai puryai puryau banai banau thap thapi hal hali rakh "
+    "rakhi lyai lyau di de pakai pakau tatai tatau kati chhutyai ghatai ghatau badhai badhau feri fer hatai hatau "
+    "jhiki jhik"
+).split()
+_VERB_ENDINGS = (
+    "denu dinu denus dinus denuna dinuna denuhos dinuhos deu diu dinos idinu idenu ideu nu nus nuhos na era "
+    "dena"
+).split()
+_REMOVE_STEMS = {"hatai", "hatau", "jhiki", "jhik"}  # take it off the order, as do "na" + hal / rakh / thap
+VERBS = frozenset(n + s + e for s in _VERB_STEMS for e in _VERB_ENDINGS for n in ("", "na"))
+REMOVE_VERBS = frozenset(
+    n + s + e for s in _VERB_STEMS for e in _VERB_ENDINGS for n in ("", "na")
+    if s in _REMOVE_STEMS or (n and s.startswith(("hal", "rakh", "thap")))
+)
+_VERB_SOUNDS = frozenset(x for v in VERBS if len(x := sound(v)) >= 3)
+_CHAT_SOUNDS = frozenset(sound(c) for c in _CHAT_WORDS)
+
+
+# A word only sounds like a verb if it also ends like one: "pakoda" (Pakauda) has a verb's consonants (pakai + diu)
+# but no verb ending, so it stays a dish.
+_VERB_TAILS = ("nu", "nus", "na", "eu", "iu", "os", "era", "ena", "nos")
+
+
+def is_verb(word: str) -> bool:
+    """A Nepali asking-verb however it is spelled: "gardenuna", "gardinuna", "pathaidenu"."""
+    return word in VERBS or (word.endswith(_VERB_TAILS) and sound(word) in _VERB_SOUNDS)
+
+
 def spellings(text: str) -> dict[str, str]:
     """The owner's spellings in Shop Info, {spelling: name}: "Chicken Shawarma {sorma, sworma} - Rs 350" ->
     {"sorma": "Chicken Shawarma", "sworma": "Chicken Shawarma"}. The name is what stands before the braces on
@@ -260,6 +292,8 @@ def item_hint(
     for w in menu_words:
         if len(w) >= 4 and len(s := sound(w)) >= 3:
             by_sound.setdefault(s, set()).add(w)
+    # A word that sounds like a chat word or a Nepali verb is chat, however it is spelled (_VERB_STEMS).
+    chat_sounds = _CHAT_SOUNDS if chat is _CHAT_WORDS else {sound(c) for c in chat}
     notes, listed = [], set()
     for w in dict.fromkeys(words):
         if w in spelled:
@@ -268,7 +302,8 @@ def item_hint(
             label, how = spelled[w], "spelled"
         elif w in menu_words and w.isalpha() and len(w) >= 3 and w not in chat | describing:
             items, label, how = [p for p, ns in names if w in ns], w, "exact"
-        elif w not in menu_words and len(w) >= 4 and w not in chat and len(s := sound(w)) >= 3 and s in by_sound:
+        elif (w not in menu_words and len(w) >= 4 and w not in chat and len(s := sound(w)) >= 3 and s in by_sound
+              and s not in chat_sounds and not is_verb(w)):
             keys = by_sound[s]
             items, label, how = [p for p, ns in names if keys & set(ns)], sorted(keys)[0], "sound"
         else:
@@ -293,13 +328,18 @@ def item_hint(
                          f"these {len(items)} menu items: ") + "; ".join(_shown(p) for p in items) + ".")
         if len(notes) == 3:
             break
-    if not notes:
+    removing = next((w for w in words if w in REMOVE_VERBS), None)
+    if not notes and not removing:
         return ""
-    return (
-        "Note from the business, not the customer: " + " ".join(notes) + " If they are asking about these, use "
-        "exactly these menu names, never the customer's spelling, and name EVERY item listed with its price; if "
-        "more than one is listed and their message doesn't say which, ask which one they want."
-    )
+    note = "Note from the business, not the customer: "
+    if notes:
+        note += (" ".join(notes) + " If they are asking about these, use exactly these menu names, never the "
+                 "customer's spelling, and name EVERY item listed with its price; if more than one is listed and "
+                 "their message doesn't say which, ask which one they want.")
+    if removing:
+        note += (("" if not notes else " ") + f"The customer's '{removing}' means they do NOT want an item: take the "
+                 "item they name off the order, never add it.")
+    return note
 
 
 def plan(order: dict, integ: OrderIntegration) -> dict:

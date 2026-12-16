@@ -40,3 +40,4 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # AI replies the bot may send per Nepal day (services/quota.py); None = no limit. New tenants start on
     # settings.trial_daily_ai_limit; the super admin raises it after a manual payment check.
     daily_ai_limit: Mapped[Optional[int]] = mapped_column(Integer)
+    paid: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)

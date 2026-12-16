@@ -25,7 +25,7 @@ async def get_my_tenant(tenant: CurrentTenant) -> TenantOut:
 async def my_usage(tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]) -> dict:
     """Today's AI replies against the daily limit (limit null = none), and who to ask for more credit."""
     return {
-        "daily_limit": tenant.daily_ai_limit, "used_today": await quota.used_today(db, tenant.id),
+        "paid": tenant.paid, "daily_limit": None if tenant.paid else tenant.daily_ai_limit, "used_today": await quota.used_today(db, tenant.id),
         "resets_at": (quota.day_start() + timedelta(days=1)).isoformat(),
         "contact_phone": settings.support_phone, "contact_email": settings.support_email,
     }

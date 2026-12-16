@@ -53,6 +53,10 @@ class TenantLimit(BaseModel):
     daily_ai_limit: int | None = Field(default=None, ge=0, le=1_000_000)  # None = no limit
 
 
+class TenantPaid(BaseModel):
+    paid: bool
+
+
 class TenantFunnel(BaseModel):
     funnel_key: str | None
 
@@ -112,6 +116,7 @@ async def list_tenants(db: Annotated[AsyncSession, Depends(get_db)]) -> list[dic
             "owner_name": t.owner_name,
             "status": t.status,
             "ai_auto_reply": t.ai_auto_reply,
+            "paid": t.paid,
             "daily_ai_limit": t.daily_ai_limit,
             "ai_today": ai_today.get(t.id, 0),
             "funnel_key": t.funnel_key,
@@ -288,6 +293,21 @@ async def set_tenant_limit(
                        entity_type="tenant", entity_id=tenant.id, meta={"daily_ai_limit": body.daily_ai_limit})
     await db.commit()
     return {"id": tenant.id, "daily_ai_limit": tenant.daily_ai_limit}
+
+
+@router.patch("/tenants/{tenant_id}/paid")
+async def set_tenant_paid(
+    tenant_id: uuid.UUID, body: TenantPaid, admin: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
+) -> dict:
+    """Paid tenants have no daily AI limit. Flipped by hand after checking the payment screenshot (no payment API yet)."""
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    tenant.paid = body.paid
+    await record_audit(db, tenant_id=tenant.id, actor_id=admin.id, actor_type="super_admin", action="paid_set",
+                       entity_type="tenant", entity_id=tenant.id, meta={"paid": body.paid})
+    await db.commit()
+    return {"id": tenant.id, "paid": tenant.paid}
 
 
 @router.patch("/tenants/{tenant_id}/funnel")

@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     reply_max_age_minutes: int = 10  # a queued reply older than this is dropped, not sent late
     reply_concurrency: int = 20  # model calls in flight per process, and jobs a reply worker takes at once
     reply_retry_seconds: int = 30  # wait before a failed job is tried again (3 tries, then replies.dead)
+    # Wait this long after a customer's message before answering it. Messages they send meanwhile get one reply,
+    # to the last, with the others in its history. Changing it on a running broker: delete replies.wait first.
+    reply_delay_seconds: int = 3
 
     # How long a process reuses a tenant's shop-knowledge text before re-reading it (0 = never). An edit or a
     # sold-out toggle reaches the bot within this long.

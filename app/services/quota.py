@@ -1,4 +1,4 @@
-"""The daily limit on AI replies for trial tenants (tenants.daily_ai_limit; NULL = no limit).
+"""The daily limit on AI replies for trial tenants (tenants.daily_ai_limit; NULL = no limit). Paid tenants (tenants.paid) are never limited.
 
 A day is a Nepal day (midnight to midnight, UTC+5:45). Every text message the bot sent that day counts, whatever
 sent it (a reply, an ad's price line). When the limit is reached the bot stays quiet until midnight, like any other
@@ -52,7 +52,7 @@ def contact_line() -> str:
 async def exhausted(db: AsyncSession, tenant: Tenant) -> bool:
     """True when the tenant has used today's AI replies. Tells the owner (once a day) the first time it is seen."""
     limit = tenant.daily_ai_limit
-    if limit is None or await used_today(db, tenant.id) < limit:
+    if tenant.paid or limit is None or await used_today(db, tenant.id) < limit:
         return False
     already = await db.scalar(
         select(Notification.id).where(

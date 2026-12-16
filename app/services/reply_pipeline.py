@@ -13,6 +13,7 @@ With RABBITMQ_URL set, the webhook publishes the message id to RabbitMQ (reply_q
 (app/worker.py) runs process_reply_job; without it, or if the broker is down, dispatch_reply falls back to
 running the reply in-process, which loses in-flight replies on a restart.
 """
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -559,10 +560,12 @@ def superadmin_mail(tenant: Tenant, lead: SalesLead, outcome: str) -> tuple[str,
 
 
 async def run_auto_reply(message_id) -> None:
-    """Background-task entry: own session, own commit, never raises into the request."""
+    """Background-task entry: own session, own commit, never raises into the request. Waits like the queue does,
+    and drops the job as the queue does (queued=True) when a newer message came meanwhile."""
     try:
+        await asyncio.sleep(settings.reply_delay_seconds)
         async with async_session_factory() as db:
-            await auto_reply(db, message_id)
+            await auto_reply(db, message_id, queued=settings.reply_delay_seconds > 0)
             await db.commit()
     except Exception:  # noqa: BLE001
         log_failure(log, "auto-reply failed for message %s", message_id)

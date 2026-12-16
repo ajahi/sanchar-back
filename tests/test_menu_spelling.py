@@ -63,6 +63,43 @@ def test_ordinary_chat_gets_no_note():
         assert hint(text) == "", text
 
 
+def test_a_verb_that_sounds_like_a_dish_is_not_one():
+    h = hint("ahh malai auta, chicken burger ra auta chicken steam momo gardenuna.")
+    assert "Salad" not in h  # "gardenuna" (please do) sounds like Garden: it must not add Garden Fresh Salad
+    assert hint("gardinuna") == "" and hint("gardiyena") == ""
+
+
+def test_asking_verbs_are_never_dishes():
+    for text in ("chicken momo pathaidenu hai", "auta burger gardenu hai", "table milaidenu hai", "dm herdenu hai",
+                 "ghar samma puraidenu", "spicy banaidenu", "achar thapdenu", "sauce haldenu", "chhuttai rakhera",
+                 "gardinuna", "gardeuna", "lagdenu"):
+        h = hint(text)
+        assert "Salad" not in h and "Lagoon" not in h, text
+    for w in ("gardenuna", "pathaidenu", "milaidenu", "herdenu", "lagdenu", "puraidenu", "banaidenu", "thapdenu",
+              "haldenu", "rakhera", "nahalnus"):
+        assert kitchen.is_verb(w), w
+
+
+def test_verbs_are_caught_however_the_vowels_are_spelled():
+    for w in ("gardenu", "gardinu", "gerdinu", "grdinu", "gardiinu", "garrdinu", "gardnu", "gerdenu", "pathaydinu",
+              "pathedinu", "milaydinu", "hardinu", "thapedinu", "puryaidinu", "banaydinu", "haldinu"):
+        assert kitchen.is_verb(w), w
+        assert "Salad" not in hint(f"momo {w}"), w
+
+
+def test_a_misspelled_dish_with_a_verbs_consonants_is_still_a_dish():
+    for w in ("pakoda", "pakauda", "prawn", "green", "fried", "indian", "garden", "lagoon"):
+        assert not kitchen.is_verb(w), w  # no verb ending: "pakoda" is Pakauda, not pakai + diu
+    assert "Pakauda" in hint("pakoda painxa?")
+
+
+def test_a_remove_verb_tells_the_bot_to_take_it_off():
+    h = hint("garden fresh salad nahalnus")
+    assert "do NOT want" in h and "'nahalnus'" in h
+    assert "do NOT want" in hint("salad hataidenu")
+    assert "do NOT want" not in hint("salad haldenu")  # putting it in is no removal
+
+
 def test_owner_spellings_are_used_and_hidden():
     info = ("Spellings customers use\nSadheko {sandheko, sadeko}\nWrap: Tuna Wrap - Rs 400; Chicken Shawarma {suwarma} - Rs 350"
             "\nVanilla Ice cream (2 scoop) - Rs 120")
