@@ -184,7 +184,7 @@ async def _get_or_create_account(
         return tenant, owner, account
 
     # Returning account -> refresh token + tracking, reuse tenant/owner.
-    account.access_token_encrypted = encrypt_token(long_lived_token)
+    account.access_token_encrypted, account.status = encrypt_token(long_lived_token), "active"
     account.token_expires_at = expires_at
     account.account_name = username or account.account_name
     account.meta = {**(account.meta or {}), "source_uri": source_uri, "username": username}
@@ -223,7 +223,11 @@ async def instagram_profiles(
     accounts = (
         await db.execute(
             select(SocialAccount)
-            .where(SocialAccount.tenant_id == tenant.id, SocialAccount.platform == PLATFORM)
+            .where(
+                SocialAccount.tenant_id == tenant.id,
+                SocialAccount.platform == PLATFORM,
+                SocialAccount.access_token_encrypted.isnot(None),  # no token = disconnected
+            )
             .order_by(SocialAccount.created_at)
         )
     ).scalars()
@@ -269,7 +273,11 @@ async def whatsapp_accounts(
     accounts = (
         await db.execute(
             select(SocialAccount)
-            .where(SocialAccount.tenant_id == tenant.id, SocialAccount.platform == "whatsapp")
+            .where(
+                SocialAccount.tenant_id == tenant.id,
+                SocialAccount.platform == "whatsapp",
+                SocialAccount.access_token_encrypted.isnot(None),  # no token = disconnected
+            )
             .order_by(SocialAccount.created_at)
         )
     ).scalars()
@@ -383,7 +391,7 @@ async def _save_whatsapp(
     if account is None:
         account = SocialAccount(tenant_id=tenant_id, platform="whatsapp", external_account_id=number["id"])
         db.add(account)
-    account.access_token_encrypted = encrypt_token(token)
+    account.access_token_encrypted, account.status = encrypt_token(token), "active"
     account.account_name = number.get("verified_name") or number.get("display_phone_number")
     account.meta = {
         **(account.meta or {}),
@@ -631,6 +639,60 @@ async def unlink_facebook(
         meta={"page_id": page_id},
     )
     await db.commit()
+
+
+async def _disconnect(
+    db: AsyncSession, tenant: Tenant, user: User, platform: str, external_id: str, not_found: str
+) -> None:
+    """Channels → Disconnect for Instagram and WhatsApp: drop the token, so nothing is sent or answered for
+    it any more (webhooks for a tokenless account are dropped). The row and its chats stay (read-only), so
+    connecting the same account again brings its history back."""
+    account = (
+        await db.execute(
+            select(SocialAccount).where(
+                SocialAccount.tenant_id == tenant.id,
+                SocialAccount.platform == platform,
+                SocialAccount.external_account_id == external_id,
+                SocialAccount.access_token_encrypted.isnot(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if account is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found)
+    account.access_token_encrypted = None
+    account.status = "disconnected"
+    await record_audit(
+        db,
+        tenant_id=tenant.id,
+        actor_id=user.id,
+        action=f"{platform}_account_disconnected",
+        entity_type="social_account",
+        entity_id=account.id,
+        meta={"external_account_id": external_id},
+    )
+    await db.commit()
+
+
+@router.delete(
+    "/instagram/{ig_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_role("owner", "admin"))],
+)
+async def unlink_instagram(
+    ig_id: str, tenant: CurrentTenant, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
+) -> None:
+    await _disconnect(db, tenant, user, PLATFORM, ig_id, "This Instagram account is not connected.")
+
+
+@router.delete(
+    "/whatsapp/{phone_number_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_role("owner", "admin"))],
+)
+async def unlink_whatsapp(
+    phone_number_id: str, tenant: CurrentTenant, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
+) -> None:
+    await _disconnect(db, tenant, user, "whatsapp", phone_number_id, "This WhatsApp number is not connected.")
 
 
 @router.get("/facebook/login")
