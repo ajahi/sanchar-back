@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import (
     ACCESS_TOKEN,
     REFRESH_TOKEN,
@@ -145,7 +146,7 @@ async def register(
         _queue_verification(bg, existing)  # never confirmed -> just resend
         return {"detail": "Confirmation email sent"}
 
-    tenant = Tenant(name=body.business_name, owner_name=body.name)
+    tenant = Tenant(name=body.business_name, owner_name=body.name, daily_ai_limit=settings.trial_daily_ai_limit or None)
     db.add(tenant)
     await db.flush()
     user = User(

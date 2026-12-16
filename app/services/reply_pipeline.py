@@ -42,7 +42,7 @@ from app.models.funnel import FunnelSubmission
 from app.services.auto_reply import (
     build_system_prompt, expand_picks, generate_reply, photo_hint, sent_photos_note, split_long, split_photos,
 )
-from app.services import campaigns, funnels, hours, json_post, kitchen, reply_queue, rules
+from app.services import campaigns, funnels, hours, json_post, kitchen, quota, reply_queue, rules
 from app.services.email import send_email
 from app.services.meta import CHANNELS
 from app.services.notifications import create_notification
@@ -346,6 +346,9 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
         return
     if account is None or not account.access_token_encrypted or customer is None:
         log.info("auto-reply skipped: conversation %s has no connected account", convo.id)
+        return
+    if await quota.exhausted(db, tenant):  # a trial tenant's AI replies for today are used up
+        log.info("auto-reply skipped: tenant %s reached its daily AI limit", tenant.id)
         return
     # A price / colour / photo question in a chat that came from a mapped ad gets that campaign's own
     # message and photos, no model involved (works before the shop has written any knowledge).

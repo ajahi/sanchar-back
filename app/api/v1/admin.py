@@ -19,7 +19,7 @@ from app.models.knowledge import KnowledgeDocument
 from app.models.message import Message
 from app.models.social_account import SocialAccount
 from app.models.tenant import Tenant
-from app.services import funnel_md, funnels, rules
+from app.services import funnel_md, funnels, quota, rules
 from app.services.audit import record_audit
 from app.services.reply_pipeline import preview_reply
 
@@ -47,6 +47,10 @@ class FunnelIn(BaseModel):
     fields: list[FunnelField] = Field(min_length=1, max_length=15)
     triggers: list[str] = []
     checks: list[dict] = []  # [{"type": "opening_hours", "message": "... {opens} ..."}]
+
+
+class TenantLimit(BaseModel):
+    daily_ai_limit: int | None = Field(default=None, ge=0, le=1_000_000)  # None = no limit
 
 
 class TenantFunnel(BaseModel):
@@ -93,6 +97,7 @@ async def list_tenants(db: Annotated[AsyncSession, Depends(get_db)]) -> list[dic
         )
     ).all()
     msgs = {r[0]: r[1:] for r in msgs}
+    ai_today = await quota.used_today_by_tenant(db)
     accounts = {}
     for tid, platform in (await db.execute(select(SocialAccount.tenant_id, SocialAccount.platform).where(SocialAccount.status == "active"))).all():
         accounts.setdefault(tid, []).append(platform)
@@ -107,6 +112,8 @@ async def list_tenants(db: Annotated[AsyncSession, Depends(get_db)]) -> list[dic
             "owner_name": t.owner_name,
             "status": t.status,
             "ai_auto_reply": t.ai_auto_reply,
+            "daily_ai_limit": t.daily_ai_limit,
+            "ai_today": ai_today.get(t.id, 0),
             "funnel_key": t.funnel_key,
             "business_type": t.business_type,  # picks the funnel when funnel_key is null (funnels.for_tenant)
             "has_knowledge": t.id in knowledge,
@@ -266,6 +273,21 @@ async def activate_funnel(key: str, version: int, db: Annotated[AsyncSession, De
     funnel.active = True
     await db.commit()
     return _funnel_out(funnel)
+
+
+@router.patch("/tenants/{tenant_id}/limit")
+async def set_tenant_limit(
+    tenant_id: uuid.UUID, body: TenantLimit, admin: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
+) -> dict:
+    """AI replies per Nepal day for the tenant (null = no limit): the credit given after a manual payment check."""
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    tenant.daily_ai_limit = body.daily_ai_limit
+    await record_audit(db, tenant_id=tenant.id, actor_id=admin.id, actor_type="super_admin", action="ai_limit_set",
+                       entity_type="tenant", entity_id=tenant.id, meta={"daily_ai_limit": body.daily_ai_limit})
+    await db.commit()
+    return {"id": tenant.id, "daily_ai_limit": tenant.daily_ai_limit}
 
 
 @router.patch("/tenants/{tenant_id}/funnel")

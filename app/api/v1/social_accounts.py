@@ -155,7 +155,7 @@ async def _get_or_create_account(
         # First time this Instagram account connects -> new tenant + owner.
         owner_roles = await get_roles_by_names(db, ["owner"])
 
-        tenant = Tenant(name=username or f"instagram:{ig_user_id}", business_type="instagram")
+        tenant = Tenant(name=username or f"instagram:{ig_user_id}", business_type="instagram", daily_ai_limit=settings.trial_daily_ai_limit or None)
         db.add(tenant)
         await db.flush()
 

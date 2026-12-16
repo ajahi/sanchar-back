@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     wa_bot_url: str = ""
     wa_bot_secret: str = ""
 
+    # New tenants may send this many AI replies per Nepal day (services/quota.py); 0 = no limit for new tenants.
+    # Extra credit is given by the super admin (tenants.daily_ai_limit) after a manual payment check.
+    trial_daily_ai_limit: int = 100
+    support_phone: str = ""  # shown to a tenant who wants more credit
+    support_email: str = ""
+
     # Where the callback sends the browser after a successful connect/login
     frontend_url: str = "http://localhost:3000"
 

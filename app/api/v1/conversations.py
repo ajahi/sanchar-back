@@ -153,32 +153,6 @@ async def list_messages(
     return out
 
 
-REPLY_WINDOW = timedelta(hours=24)
-HUMAN_AGENT_WINDOW = timedelta(days=7)
-HUMAN_AGENT_CHANNELS = ("instagram", "facebook")  # WhatsApp has no such tag: after 24h it needs a template
-
-
-async def _needs_human_agent(db: AsyncSession, conversation_id: uuid.UUID, platform: str) -> bool:
-    """Whether a person's reply now falls outside the 24h window but inside the 7 day Human Agent one.
-    Refuses (409) past 7 days. Only the dashboard reply route uses this: AI and automated sends never get the tag."""
-    if platform not in HUMAN_AGENT_CHANNELS:
-        return False
-    last = await db.scalar(
-        select(func.max(Message.created_at)).where(
-            Message.conversation_id == conversation_id, Message.sender_type == "customer"
-        )
-    )
-    if last is None:
-        return False
-    age = datetime.now(timezone.utc) - last
-    if age > HUMAN_AGENT_WINDOW:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This customer last wrote over 7 days ago. You can reply once they message you again.",
-        )
-    return age > REPLY_WINDOW
-
-
 async def _store_sent(db: AsyncSession, convo: Conversation, user, sent: dict, **values) -> Message:
     """Store what a person sent from the dashboard under Meta's message id. Instagram / Messenger echo it back as a
     webhook, often before the send call returns (always for a photo), so that echo may already be stored under this
@@ -193,8 +167,7 @@ async def _store_sent(db: AsyncSession, convo: Conversation, user, sent: dict, *
             stmt.on_conflict_do_update(
                 index_elements=["external_message_id"],
                 index_where=Message.external_message_id.isnot(None),
-                set_={"sender_agent_id": user.id, **({"media_url": values["media_url"]} if "media_url" in values else {}),
-                      **({"metadata": values["meta"]} if "meta" in values else {})},
+                set_={"sender_agent_id": user.id, **({"media_url": values["media_url"]} if "media_url" in values else {})},
             ).returning(Message),
             execution_options={"populate_existing": True},
         )
@@ -226,25 +199,22 @@ async def reply(
         )
     # Every channel's send_text takes (token, business account id, customer id, text) and returns {message_id}.
     send_text = CHANNELS[account.platform].send_text
-    human_agent = await _needs_human_agent(db, convo.id, account.platform)
     try:
         sent = await send_text(
             decrypt_token(account.access_token_encrypted),
             account.external_account_id,
             customer.external_user_id,
             body.text,
-            **({"human_agent": True} if human_agent else {}),
         )
     except httpx.HTTPStatusError as exc:
-        log.warning("%s reply failed (%s, human_agent=%s): %s", account.platform, exc.response.status_code, human_agent, exc.response.text[:500])
+        log.warning("%s reply failed (%s): %s", account.platform, exc.response.status_code, exc.response.text[:500])
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.response.text[:500])
     except httpx.HTTPError:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY, detail=f"{account.platform} unreachable"
         )
 
-    extra = {"meta": {"human_agent": True}} if human_agent else {}
-    msg = await _store_sent(db, convo, user, sent, content=body.text, **extra)
+    msg = await _store_sent(db, convo, user, sent, content=body.text)
     msg.sender_name = user.name
     return msg
 
