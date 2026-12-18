@@ -138,3 +138,11 @@ async def _preview(monkeypatch) -> None:
 
 def test_try_it_gets_the_note_and_never_the_spellings(monkeypatch):
     asyncio.run(_preview(monkeypatch))
+
+
+def test_request_verb_that_sounds_like_a_dish_is_called_a_verb():
+    """"gardenuna" (please do) once added Garden Fresh Salad to orders: the model is told it is a verb."""
+    from app.services import kitchen
+    cat = [{"_id": "1", "name": "Garden Fresh Salad", "price": 250}, {"_id": "2", "name": "Chicken Burger", "price": 300}]
+    assert "request verb garnu" in kitchen.item_hint("burger ra momo gardenuna", cat)
+    assert kitchen.item_hint("ek garden fresh salad", cat) == ""

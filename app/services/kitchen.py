@@ -329,9 +329,16 @@ def item_hint(
         if len(notes) == 3:
             break
     removing = next((w for w in words if w in REMOVE_VERBS), None)
-    if not notes and not removing:
+    # A request verb that sounds like a dish ("gardenuna" ~ Garden Fresh Salad): skipping it above is not enough, the
+    # model sees the raw text and matches "garden" itself. Tell it, naming the menu word it would be fooled by.
+    verbs = {w: sorted(by_sound[s])[0] for w in dict.fromkeys(words)
+             if len(w) >= 4 and w not in menu_words and is_verb(w) and (s := sound(w)) in by_sound}
+    if not notes and not removing and not verbs:
         return ""
     note = "Note from the business, not the customer: "
+    for v, menu_word in verbs.items():
+        note += (f"the customer's '{v}' is the Nepali request verb garnu (please do / make it), NOT a dish, though it "
+                 f"sounds like '{menu_word}'. Never add an item with '{menu_word}' in its name because of it. ")
     if notes:
         note += (" ".join(notes) + " If they are asking about these, use exactly these menu names, never the "
                  "customer's spelling, and name EVERY item listed with its price; if more than one is listed and "
