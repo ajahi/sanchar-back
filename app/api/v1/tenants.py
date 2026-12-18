@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -12,6 +12,7 @@ from app.models.tenant import Tenant
 from app.schemas.tenant import CloseConditionsIn, CloseConditionsOut, JsonPostIn, JsonPostOut, TenantOut, TenantUpdate
 from app.services import hours, json_post, quota
 from app.services.audit import record_audit
+from app.services.email import send_signup_notice
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
 
@@ -41,8 +42,11 @@ async def update_my_tenant(
     tenant: CurrentTenant,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    background_tasks: BackgroundTasks,
 ) -> TenantOut:
     changes = body.model_dump(exclude_unset=True)
+    if changes.get("owner_phone") and not tenant.owner_phone:  # first number: the operator may call to help or to check the fit
+        background_tasks.add_task(send_signup_notice, "Mobile number added", user.name, changes["owner_phone"], tenant.name)
     for field, value in changes.items():
         setattr(tenant, field, value)
 

@@ -28,7 +28,7 @@ class TenantUpdate(BaseModel):
     pan_number: Optional[str] = None
     location: Optional[str] = None
     owner_name: Optional[str] = None
-    owner_phone: Optional[str] = None
+    owner_phone: Optional[str] = Field(None, max_length=30, pattern=r"^\+?[0-9][0-9 -]{6,19}$")
 
 
 class CloseConditionsIn(BaseModel):

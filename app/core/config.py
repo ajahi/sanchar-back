@@ -62,6 +62,17 @@ class Settings(BaseSettings):
     support_phone: str = ""  # shown to a tenant who wants more credit
     support_email: str = ""
 
+    # connectIPS Gateway (NCHL), for shops paying for a Sanchar plan (services/connectips.py). All from the
+    # onboarding email; empty base URL = payments switched off. The .pfx is NCHL's signing key file (CREDITOR.pfx
+    # in test): keep it out of git, mounted on the server.
+    connectips_base_url: str = ""  # e.g. https://uat.connectips.com in test; NCHL gives the live one
+    connectips_merchant_id: int = 0
+    connectips_app_id: str = ""
+    connectips_app_name: str = "Sanchar"
+    connectips_password: str = ""
+    connectips_pfx_path: str = ""
+    connectips_pfx_password: str = ""
+
     # Where the callback sends the browser after a successful connect/login
     frontend_url: str = "http://localhost:3000"
 
