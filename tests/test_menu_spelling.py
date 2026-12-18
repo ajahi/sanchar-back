@@ -66,7 +66,9 @@ def test_ordinary_chat_gets_no_note():
 def test_a_verb_that_sounds_like_a_dish_is_not_one():
     h = hint("ahh malai auta, chicken burger ra auta chicken steam momo gardenuna.")
     assert "Salad" not in h  # "gardenuna" (please do) sounds like Garden: it must not add Garden Fresh Salad
-    assert hint("gardinuna") == "" and hint("gardiyena") == ""
+    # the verb is named to the model too (skipping it silently did not stop the model adding the salad itself)
+    assert "request verb garnu" in h
+    assert "request verb garnu" in hint("gardinuna") and "Salad" not in hint("gardinuna")
 
 
 def test_asking_verbs_are_never_dishes():

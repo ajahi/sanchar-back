@@ -332,7 +332,7 @@ def item_hint(
     # A request verb that sounds like a dish ("gardenuna" ~ Garden Fresh Salad): skipping it above is not enough, the
     # model sees the raw text and matches "garden" itself. Tell it, naming the menu word it would be fooled by.
     verbs = {w: sorted(by_sound[s])[0] for w in dict.fromkeys(words)
-             if len(w) >= 4 and w not in menu_words and is_verb(w) and (s := sound(w)) in by_sound}
+             if len(w) >= 4 and w not in menu_words and w not in chat and is_verb(w) and (s := sound(w)) in by_sound}
     if not notes and not removing and not verbs:
         return ""
     note = "Note from the business, not the customer: "
