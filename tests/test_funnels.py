@@ -7,6 +7,7 @@ a rolled-back transaction.
 import asyncio
 import uuid
 from datetime import timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -248,3 +249,45 @@ def test_summary_layout_without_menu_and_with_an_unknown_area():
         "Tapai ko order:\n2 x Buff Jhol Momo - Rs 250\nDelivery: delivery charge staff le call garera bhannuhunecha\n"
         "Total: Rs 500 + delivery charge\n\nNaam: Sita\nPhone: 9801234567\nAddress: Lakeside, gate 2\n"
         "Special request: piro kam\n\n" + funnels.UNLISTED_AREA + "\n" + funnels.CONFIRM)
+
+
+class _Rows:
+    """Stands in for the DB: returns the given rows, one per query."""
+    def __init__(self, *rows):
+        self.rows = list(rows)
+
+    async def execute(self, query):
+        row = self.rows.pop(0)
+        return SimpleNamespace(first=lambda: row)
+
+
+def test_returning_customer_check():
+    cust = Customer(id=uuid.uuid4(), tenant_id=uuid.uuid4())
+    old = {"name": "Ram", "phone": "9812345678", "address": "Munal Store", "items": "2 x Buff Jhol Momo"}
+    check = lambda *rows: asyncio.run(funnels.returning_customer_check(_Rows(*rows), cust))  # noqa: E731
+    note = check((old, 3), SimpleNamespace(meta={}, phone="+9779800000000"))
+    assert 'name "Ram"' in note and 'phone "+9779800000000"' in note and 'confirmed before "3"' in note
+    assert 'last delivery place "Munal Store"' in note and "Buff Jhol" not in note  # old items stay out
+    assert "delivery place" not in check(({**old, "address": "Pick up"}, 1), None)
+    assert check(None, SimpleNamespace(meta={}, phone="+9779812345678")) == ""  # only typed a number: still new
+    assert check(None, None) == ""
+
+
+def test_superadmin_mail_says_whether_the_website_took_the_order():
+    tenant = Tenant(name="Cube Cafe")
+    sent = SalesLead(id=uuid.uuid4(), meta={"kitchen": {"kitchen_order_id": 7400, "total": 580, "area": "bagar"}})
+    subject, body = reply_pipeline.superadmin_mail(tenant, sent, "sent")
+    assert "7400 accepted" in subject and "Rs 580" in body
+    failed = SalesLead(id=uuid.uuid4(), meta={"kitchen_error": "shop closed"})
+    subject, body = reply_pipeline.superadmin_mail(tenant, failed, "needs_staff")
+    assert "did NOT reach" in subject and "shop closed" in body
+
+
+def test_a_returning_customer_who_says_hi_is_greeted_by_name():
+    notes = ['Note: returning_customer_check: this is a returning customer. Saved from before: name "Ram Prasad".']
+    generic = "Namaste! How can I help you today?"  # what the real model answered, with the name in its note
+    assert funnels.greet_by_name(generic, "hi", notes) == "Namaste Ram Prasad ji! How can I help you today?"
+    assert funnels.greet_by_name("Hello, we are closed.", "Hello", notes) == "Namaste Ram Prasad ji! we are closed."
+    assert funnels.greet_by_name("Namaste Ram ji! Bhannus.", "namaste", notes) == "Namaste Ram ji! Bhannus."  # once
+    assert funnels.greet_by_name(generic, "hijo ko order", notes) == generic  # not a greeting
+    assert funnels.greet_by_name(generic, "hi", []) == generic  # a new customer

@@ -1,7 +1,7 @@
 """tenants — the business using the SaaS platform (the tenancy boundary)."""
 from typing import Optional
 
-from sqlalchemy import Boolean, String, Text, text
+from sqlalchemy import Boolean, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -37,3 +37,7 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # Where confirmed orders are also sent as JSON, set by the business: {"url": "https://...", "secret": ...,
     # "enabled": bool} (services/json_post.py). Separate from the website checkout post (order_integrations).
     json_post: Mapped[Optional[dict]] = mapped_column(JSONB)
+    # AI replies the bot may send per Nepal day (services/quota.py); None = no limit. New tenants start on
+    # settings.trial_daily_ai_limit; the super admin raises it after a manual payment check.
+    daily_ai_limit: Mapped[Optional[int]] = mapped_column(Integer)
+    paid: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)

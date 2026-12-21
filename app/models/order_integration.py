@@ -20,7 +20,7 @@ class OrderIntegration(TimestampMixin, Base):
         PG_UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
     )
     base_url: Mapped[str] = mapped_column(String(255), nullable=False)  # e.g. https://admin.thecubeventure.com/api/v1
-    email: Mapped[Optional[str]] = mapped_column(String(255))  # sent as the order's email: chats have none
+    email: Mapped[Optional[str]] = mapped_column(String(255))  # not sent with orders (kitchen.build_body sends "")
     # Off: nothing reaches the kitchen, staff only see what would be sent. auto_send: send the moment the customer
     # confirms, when every line and the delivery area matched; otherwise staff send it from Orders.
     send_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)

@@ -23,9 +23,9 @@ from app.db.session import get_db
 from app.api.v1.campaigns import own_campaign
 from app.models.shop_media import ShopMedia
 from app.models.social_account import SocialAccount
-from app.schemas.shop_media import PostIn, ShopMediaOut, ShopMediaPatch, TagSuggestion
+from app.schemas.shop_media import FacebookTargetOut, InstagramTargetOut, PostIn, ShopMediaOut, ShopMediaPatch, TagSuggestion
 from app.services import storage, vision
-from app.services.meta import instagram
+from app.services.meta import facebook, instagram, publishing
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/shop-media", tags=["shop-media"])
@@ -137,6 +137,47 @@ async def list_media(tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(
     return [*uploads, *ig]
 
 
+@router.get(
+    "/instagram-targets",
+    response_model=list[InstagramTargetOut],
+    dependencies=[Depends(require_role("owner", "admin"))],
+)
+async def instagram_targets(tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]) -> list[InstagramTargetOut]:
+    """The Instagram accounts a photo can be posted to: connected directly, or linked to a connected Facebook Page."""
+    return [
+        InstagramTargetOut(account_id=t.account.id, username=await publishing.username(t),
+                           page_name=t.account.account_name if t.via_page else None)
+        for t in await publishing.targets(db, tenant.id)
+    ]
+
+
+async def _facebook_pages(db: AsyncSession, tenant_id: uuid.UUID) -> list[SocialAccount]:
+    return list(
+        (
+            await db.execute(
+                select(SocialAccount)
+                .where(
+                    SocialAccount.tenant_id == tenant_id,
+                    SocialAccount.platform == "facebook",
+                    SocialAccount.status == "active",
+                    SocialAccount.access_token_encrypted.isnot(None),
+                )
+                .order_by(SocialAccount.created_at)
+            )
+        ).scalars()
+    )
+
+
+@router.get(
+    "/facebook-targets",
+    response_model=list[FacebookTargetOut],
+    dependencies=[Depends(require_role("owner", "admin"))],
+)
+async def facebook_targets(tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]) -> list[FacebookTargetOut]:
+    """The connected Facebook Pages a photo can be posted to."""
+    return [FacebookTargetOut(account_id=a.id, page_name=a.account_name) for a in await _facebook_pages(db, tenant.id)]
+
+
 @router.post(
     "",
     response_model=ShopMediaOut,
@@ -185,19 +226,17 @@ async def upload_media(
 async def post_to_instagram(
     media_id: uuid.UUID, body: PostIn, tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> ShopMedia:
-    """Post an uploaded photo to the shop's Instagram feed (instagram_business_content_publish) and keep the
+    """Post an uploaded photo to the shop's Instagram feed (see services/meta/publishing for the two routes) and keep the
     post id and link on it. The owner then boosts that post in Instagram; chats from the ad carry its ad id."""
     row = await own_media(db, tenant.id, media_id)
     if row.source != "upload":  # Instagram downloads the photo, so it must be one on our public storage
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Only photos uploaded in Sanchar can be posted.")
     if row.ig_media_id:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This photo is already posted.")
-    account = await _instagram_account(db, tenant.id)
-    if account is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Connect your Instagram account first.")
+    target = await publishing.pick(db, tenant.id, body.account_id)
     caption = body.caption.strip()
     try:
-        post = await instagram.publish_image(decrypt_token(account.access_token_encrypted), account.external_account_id, row.url, caption)
+        post = await publishing.publish(target, row.url, caption)
     except httpx.HTTPStatusError as exc:  # Meta says why (missing permission, bad image...): pass it on
         try:
             error = exc.response.json()["error"]
@@ -213,13 +252,55 @@ async def post_to_instagram(
             )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Instagram refused the post: {why}. If it is about permission, log in with Instagram again.",
+            detail=f"Instagram refused the post: {why}. If it is about permission, connect {'Facebook' if target.via_page else 'Instagram'} again.",
         )
     except httpx.HTTPError:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Instagram is not responding. Try again.")
     log.info("posted media %s to instagram: post %s %s", row.id, post["id"], post["permalink"])
     row.ig_media_id, row.permalink = post["id"], post["permalink"]
     row.caption, row.posted_at = caption or row.caption, datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+@router.post(
+    "/{media_id}/facebook",
+    response_model=ShopMediaOut,
+    dependencies=[Depends(require_role("owner", "admin"))],
+)
+async def post_to_facebook(
+    media_id: uuid.UUID, body: PostIn, tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]
+) -> ShopMedia:
+    """Post an uploaded photo on a connected Facebook Page (pages_manage_posts) and keep the post id and link."""
+    row = await own_media(db, tenant.id, media_id)
+    if row.source != "upload":
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Only photos uploaded in Sanchar can be posted.")
+    if row.fb_post_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This photo is already on Facebook.")
+    pages = await _facebook_pages(db, tenant.id)
+    if body.account_id is not None:
+        pages = [a for a in pages if a.id == body.account_id]
+    if len(pages) != 1:  # never guess between Pages
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Choose a Facebook Page." if pages else "Connect your Facebook Page first.")
+    caption = body.caption.strip()
+    try:
+        post = await facebook.publish_photo(decrypt_token(pages[0].access_token_encrypted), pages[0].external_account_id, row.url, caption)
+    except httpx.HTTPStatusError as exc:
+        try:
+            why = exc.response.json()["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            why = f"HTTP {exc.response.status_code}"
+        log.warning("facebook post failed for tenant %s: %s", tenant.id, exc.response.text[:300])
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Facebook refused the post: {why}. If it is about permission, connect Facebook again.",
+        )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Facebook is not responding. Check the Page before trying again.")
+    log.info("posted media %s to facebook page %s: post %s", row.id, pages[0].external_account_id, post["id"])
+    row.fb_post_id, row.fb_permalink = post["id"], post["permalink"]
+    row.caption = caption or row.caption
     await db.commit()
     await db.refresh(row)
     return row

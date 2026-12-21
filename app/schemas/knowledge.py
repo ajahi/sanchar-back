@@ -23,6 +23,10 @@ class KnowledgeOut(BaseModel):
     max_chars: int
 
 
+class AiIn(BaseModel):
+    enabled: bool
+
+
 class TopicIn(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     content: str = Field(default="", max_length=30_000)

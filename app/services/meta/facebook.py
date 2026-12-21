@@ -157,6 +157,35 @@ async def fetch_linked_instagram(access_token: str, page_id: str) -> str | None:
         return None
 
 
+async def fetch_instagram_username(access_token: str, ig_id: str) -> str | None:
+    """@name of the Instagram account linked to a Page (needs instagram_basic), or None."""
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT, verify=SSL_CTX) as client:
+            resp = await client.get(f"{GRAPH_BASE}/{API_VERSION}/{ig_id}", params={"fields": "username"}, headers=_auth(access_token))
+            resp.raise_for_status()
+            return resp.json().get("username")
+    except httpx.HTTPError as exc:
+        log.warning("linked instagram username lookup failed for %s: %r", ig_id, exc)
+        return None
+
+
+# ---- Publishing (pages_manage_posts) ----
+async def publish_photo(access_token: str, page_id: str, image_url: str, caption: str) -> dict:
+    """Post one photo on the Page; Facebook downloads it from the public url.
+    Returns {"id": post id, "permalink": post url or None}."""
+    base = f"{GRAPH_BASE}/{API_VERSION}"
+    async with httpx.AsyncClient(timeout=httpx.Timeout(60.0), verify=SSL_CTX) as client:
+        resp = await client.post(f"{base}/{page_id}/photos", params={"url": image_url, "caption": caption}, headers=_auth(access_token))
+        resp.raise_for_status()
+        post_id = resp.json().get("post_id") or resp.json()["id"]
+        try:  # the post is already live: a failed link lookup must not report it as failed (a retry would post twice)
+            resp = await client.get(f"{base}/{post_id}", params={"fields": "permalink_url"}, headers=_auth(access_token))
+            link = resp.json().get("permalink_url") if resp.is_success else None
+        except (httpx.HTTPError, ValueError):
+            link = None
+        return {"id": post_id, "permalink": link}
+
+
 async def _send(access_token: str, page_id: str, recipient_psid: str, message: dict) -> dict:
     # RESPONSE = a reply inside the 24h window after the customer's last message; outside it Meta
     # answers 400 (code 10 / subcode 2018278), which the inbox surfaces as a 502 with Meta's text.

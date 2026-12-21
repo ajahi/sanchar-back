@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: worker
-          image: 572824491336.dkr.ecr.ap-south-1.amazonaws.com/sanchar/backend:be258d8   # keep in step with backend.yaml
+          image: 572824491336.dkr.ecr.ap-south-1.amazonaws.com/sanchar/backend:7a3286f  # keep in step with backend.yaml
           command: ["python", "-m", "app.worker"]
           envFrom:
             - secretRef:

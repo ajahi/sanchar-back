@@ -11,6 +11,7 @@ from app.api.v1 import (
     knowledge,
     leads,
     notifications,
+    payments,
     shop_media,
     social_accounts,
     tenants,
@@ -32,4 +33,5 @@ api_router.include_router(kitchen.router)
 api_router.include_router(leads.router)
 api_router.include_router(shop_media.router)
 api_router.include_router(campaigns.router)
+api_router.include_router(payments.router)
 api_router.include_router(webhooks.router)

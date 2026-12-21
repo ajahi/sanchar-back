@@ -13,7 +13,7 @@ from app.db.session import async_session_factory
 from app.models.knowledge import KnowledgeDocument
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.schemas.knowledge import TestIn, TopicIn
+from app.schemas.knowledge import AiIn, TestIn, TopicIn
 from app.services import reply_pipeline
 
 
@@ -38,6 +38,12 @@ async def _run(monkeypatch) -> None:
         assert got.topics == [] and not got.ai_enabled
         assert {"Clothing", "Consultancy", "Nail salon"} <= set(got.suggestions)
 
+        # the AI switch needs written shop info to turn on; off is always allowed
+        with pytest.raises(HTTPException) as e:
+            await knowledge.set_ai(AiIn(enabled=True), mine, user, db)
+        assert e.value.status_code == 409 and not mine.ai_auto_reply
+        assert await knowledge.set_ai(AiIn(enabled=False), mine, user, db) == {"ai_enabled": False}
+
         # testing the bot with no context is refused
         with pytest.raises(HTTPException) as e:
             await knowledge.test_bot(TestIn(message="hi"), tenant=mine, db=db)
@@ -48,6 +54,10 @@ async def _run(monkeypatch) -> None:
         assert (t.title, t.content, t.hint) == ("Courses", "MBA - 2 years", "one per line")
         empty = await knowledge.add_topic(TopicIn(title="Countries"), mine, user, db)
         assert [x.title for x in (await knowledge.get_knowledge(tenant=mine, db=db)).topics] == ["Courses", "Countries"]
+
+        assert await knowledge.set_ai(AiIn(enabled=True), mine, user, db) == {"ai_enabled": True} and not other.ai_auto_reply
+        with pytest.raises(HTTPException):  # another tenant's info does not count
+            await knowledge.set_ai(AiIn(enabled=True), other, user, db)
 
         # the bot is fed it, and another tenant sees none of it
         assert (await knowledge.test_bot(TestIn(message="mba kati barsa?"), tenant=mine, db=db)).reply == "MBA is 2 years."

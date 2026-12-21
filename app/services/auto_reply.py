@@ -9,6 +9,7 @@ needs retrieval (pgvector), not a bigger prompt.
 import asyncio
 import logging
 import re
+import unicodedata
 
 from app.services import http_client
 
@@ -25,6 +26,7 @@ SYSTEM_TEMPLATE = """You are the chat assistant for the business described in SH
 
 - Answer ONLY from SHOP INFORMATION. Never invent prices, stock, delivery details or policies.
 - Reply in the customer's language. If they write Roman Nepali (Nepali in English letters), reply in Roman Nepali, never in Devanagari. Use Devanagari only if they write in Devanagari, English only if they write English. If unclear, use Roman Nepali. Never mix scripts in one reply.
+- Write Nepali the way people in Nepal speak it, never Hindi. Avoid Hindi words: kitna/kitne -> kati, kya -> ke, chahiye -> chahincha, aap -> hajur, nahi -> chaina/hoina, kaise -> kasari, kab -> kahile, abhi -> ahile, lekin -> tara, bahut -> dherai, accha -> ramro/thik cha. Plain English letters only, no accent marks (hamro, not hāmro).
 - Keep it short and friendly: 2-3 sentences, plain text. It is read on a phone that shows symbols literally: no asterisks, no markdown, no tables. To list several items, put each on its own line.
 - Greet warmly only at the start of a conversation. A greeting or thanks ("hello", "hi", "namaste", "thanks") is a normal message: answer it in a friendly way and ask how you can help.
 - If SHOP INFORMATION does not cover the question, say you are not sure and give the business's contact from SHOP INFORMATION. Do not promise that someone will follow up.
@@ -276,4 +278,10 @@ async def generate_reply(
             {"role": "user", "content": "Rewrite that reply using only English letters (Roman Nepali or English). No Devanagari characters at all."},
         ]
         reply = await _chat(messages)
-    return reply
+    return reply if _devanagari(reply) else _plain_letters(reply)
+
+
+def _plain_letters(text: str) -> str:
+    """hāmro -> hamro: the model sometimes writes Roman Nepali in IAST. Only for non-Devanagari text, whose vowel
+    signs are combining marks too."""
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))

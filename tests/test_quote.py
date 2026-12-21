@@ -38,5 +38,5 @@ def test_quote_order_from_what_the_customer_wrote():
 
 def test_the_website_order_uses_the_same_total():
     lines, loc = [(BY_NAME["Chicken Dry Mix"], 2)], AREAS[1]
-    body = kitchen.build_body({"name": "Ram", "phone": "9812345678", "address": "Bagale Tole"}, lines, loc, None)
+    body = kitchen.build_body({"name": "Ram", "phone": "9812345678", "address": "Bagale Tole"}, lines, loc)
     assert body["totalAmount"] == kitchen.quote(lines, loc)["total"] == 480

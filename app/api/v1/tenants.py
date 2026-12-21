@@ -1,16 +1,18 @@
 """Tenant self-service endpoints — view and update the caller's own tenant, and its "we are closed" switch."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.tenant import CurrentTenant, CurrentUser, require_role
 from app.db.session import get_db
 from app.models.tenant import Tenant
 from app.schemas.tenant import CloseConditionsIn, CloseConditionsOut, JsonPostIn, JsonPostOut, TenantOut, TenantUpdate
-from app.services import hours, json_post
+from app.services import hours, json_post, quota
 from app.services.audit import record_audit
+from app.services.email import send_signup_notice
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
 
@@ -18,6 +20,16 @@ router = APIRouter(prefix="/tenants", tags=["tenants"])
 @router.get("/me", response_model=TenantOut)
 async def get_my_tenant(tenant: CurrentTenant) -> TenantOut:
     return TenantOut.model_validate(tenant)
+
+
+@router.get("/me/usage")
+async def my_usage(tenant: CurrentTenant, db: Annotated[AsyncSession, Depends(get_db)]) -> dict:
+    """Today's AI replies against the daily limit (limit null = none), and who to ask for more credit."""
+    return {
+        "paid": tenant.paid, "daily_limit": None if tenant.paid else tenant.daily_ai_limit, "used_today": await quota.used_today(db, tenant.id),
+        "resets_at": (quota.day_start() + timedelta(days=1)).isoformat(),
+        "contact_phone": settings.support_phone, "contact_email": settings.support_email,
+    }
 
 
 @router.patch(
@@ -30,8 +42,11 @@ async def update_my_tenant(
     tenant: CurrentTenant,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    background_tasks: BackgroundTasks,
 ) -> TenantOut:
     changes = body.model_dump(exclude_unset=True)
+    if changes.get("owner_phone") and not tenant.owner_phone:  # first number: the operator may call to help or to check the fit
+        background_tasks.add_task(send_signup_notice, "Mobile number added", user.name, changes["owner_phone"], tenant.name)
     for field, value in changes.items():
         setattr(tenant, field, value)
 

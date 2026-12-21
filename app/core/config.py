@@ -50,6 +50,28 @@ class Settings(BaseSettings):
     # Connect WhatsApp button (Embedded Signup): App → Facebook Login for Business → Configurations →
     # the "WhatsApp Embedded Signup" one's id. Empty = only the link-by-id form.
     whatsapp_config_id: str = ""
+    # Product bot (separate service, bot.utsavupahar.com): every WhatsApp payload holding a document is also posted
+    # to WA_BOT_URL, signed with WA_BOT_SECRET (= the bot's WA_APP_SECRET); the bot ignores senders it doesn't
+    # know. Sanchar still ingests everything as before. Either empty = off.
+    wa_bot_url: str = ""
+    wa_bot_secret: str = ""
+
+    # New tenants may send this many AI replies per Nepal day (services/quota.py); 0 = no limit for new tenants.
+    # Extra credit is given by the super admin (tenants.daily_ai_limit) after a manual payment check.
+    trial_daily_ai_limit: int = 100
+    support_phone: str = ""  # shown to a tenant who wants more credit
+    support_email: str = ""
+
+    # connectIPS Gateway (NCHL), for shops paying for a Sanchar plan (services/connectips.py). All from the
+    # onboarding email; empty base URL = payments switched off. The .pfx is NCHL's signing key file (CREDITOR.pfx
+    # in test): keep it out of git, mounted on the server.
+    connectips_base_url: str = ""  # e.g. https://uat.connectips.com in test; NCHL gives the live one
+    connectips_merchant_id: int = 0
+    connectips_app_id: str = ""
+    connectips_app_name: str = "Sanchar"
+    connectips_password: str = ""
+    connectips_pfx_path: str = ""
+    connectips_pfx_password: str = ""
 
     # Where the callback sends the browser after a successful connect/login
     frontend_url: str = "http://localhost:3000"
@@ -85,6 +107,9 @@ class Settings(BaseSettings):
     reply_max_age_minutes: int = 10  # a queued reply older than this is dropped, not sent late
     reply_concurrency: int = 20  # model calls in flight per process, and jobs a reply worker takes at once
     reply_retry_seconds: int = 30  # wait before a failed job is tried again (3 tries, then replies.dead)
+    # Wait this long after a customer's message before answering it. Messages they send meanwhile get one reply,
+    # to the last, with the others in its history. Changing it on a running broker: delete replies.wait first.
+    reply_delay_seconds: int = 3
 
     # How long a process reuses a tenant's shop-knowledge text before re-reading it (0 = never). An edit or a
     # sold-out toggle reaches the bot within this long.
@@ -110,6 +135,8 @@ class Settings(BaseSettings):
     mail_from_address: str = ""
     mail_from_name: str = "Sanchar"
     email_verify_expire_hours: int = 24
+    superadmin_email: str = ""  # told about website orders (funnel tool notify_superadmin)
+    signup_notify_email: str = ""  # told about each new workspace (email or Instagram sign-up); empty = nobody
 
     # App
     environment: str = "development"

@@ -12,13 +12,11 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import decrypt_token
 from app.core.tenant import CurrentTenant, require_role
 from app.db.session import get_db
 from app.models.campaign import Campaign, CampaignLink
 from app.models.shop_media import ShopMedia
-from app.models.social_account import SocialAccount
-from app.services.meta import instagram
+from app.services.meta import instagram, publishing
 from app.schemas.campaign import CampaignIn, CampaignOut, CampaignPatch, LinkIn, LinkOut, LinkPatch, PublishIn
 
 router = APIRouter(
@@ -137,26 +135,15 @@ async def publish_post(
     ).scalar_one_or_none()
     if media is None or media.source != "upload":  # Instagram fetches the photo, so it must be on our public storage
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Pick a photo uploaded in Sanchar.")
-    account = (
-        await db.execute(
-            select(SocialAccount).where(
-                SocialAccount.tenant_id == tenant.id, SocialAccount.platform == "instagram",
-                SocialAccount.access_token_encrypted.isnot(None),
-            )
-        )
-    ).scalars().first()
-    if account is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Connect your Instagram account first.")
+    target = await publishing.pick(db, tenant.id, body.account_id)
     try:
-        post = await instagram.publish_image(
-            decrypt_token(account.access_token_encrypted), account.external_account_id, media.url, body.caption.strip()
-        )
+        post = await publishing.publish(target, media.url, body.caption.strip())
     except httpx.HTTPStatusError as exc:  # Meta says why (missing permission, bad image...): pass it on
         why = (exc.response.json().get("error") or {}).get("message") if "json" in exc.response.headers.get("content-type", "") else None
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Instagram refused the post: {why or exc.response.status_code}. If it is about permission, "
-            "log in with Instagram again so Sanchar may post for you.",
+            f"connect {'Facebook' if target.via_page else 'Instagram'} again so Sanchar may post for you.",
         )
     except httpx.HTTPError:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Instagram is not responding. Try again.")

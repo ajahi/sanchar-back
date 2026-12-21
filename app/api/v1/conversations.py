@@ -207,6 +207,7 @@ async def reply(
             body.text,
         )
     except httpx.HTTPStatusError as exc:
+        log.warning("%s reply failed (%s): %s", account.platform, exc.response.status_code, exc.response.text[:500])
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.response.text[:500])
     except httpx.HTTPError:
         raise HTTPException(

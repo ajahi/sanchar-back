@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import (
     ACCESS_TOKEN,
     REFRESH_TOKEN,
@@ -33,7 +34,7 @@ from app.schemas.auth import (
     TokenPair,
     VerifyRequest,
 )
-from app.services.email import send_verification_email
+from app.services.email import send_signup_notice, send_verification_email
 from app.services.rbac import get_roles_by_names
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -145,7 +146,7 @@ async def register(
         _queue_verification(bg, existing)  # never confirmed -> just resend
         return {"detail": "Confirmation email sent"}
 
-    tenant = Tenant(name=body.business_name, owner_name=body.name)
+    tenant = Tenant(name=body.business_name, owner_name=body.name, daily_ai_limit=settings.trial_daily_ai_limit or None)
     db.add(tenant)
     await db.flush()
     user = User(
@@ -164,6 +165,7 @@ async def register(
             status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
         )
     _queue_verification(bg, user)
+    bg.add_task(send_signup_notice, "email", body.name, email, body.business_name)
     return {"detail": "Confirmation email sent"}
 
 
