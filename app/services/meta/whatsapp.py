@@ -36,12 +36,12 @@ async def fetch_phone_number(
 
 
 async def fetch_waba_phone_numbers(access_token: str, waba_id: str) -> list[dict]:
-    """[{id, display_phone_number, verified_name}] on a WhatsApp Business Account. Meta answers
+    """[{id, display_phone_number, verified_name, status, is_on_biz_app}] on a WhatsApp Business Account. Meta answers
     400 (code 100) when the token's business has no access to that account."""
     async with httpx.AsyncClient(timeout=_TIMEOUT, verify=SSL_CTX) as client:
         resp = await client.get(
             f"{GRAPH_BASE}/{API_VERSION}/{waba_id}/phone_numbers",
-            params={"fields": "id,display_phone_number,verified_name,status"},
+            params={"fields": "id,display_phone_number,verified_name,status,is_on_biz_app"},
             headers={"Authorization": f"Bearer {access_token}"},
         )
         resp.raise_for_status()

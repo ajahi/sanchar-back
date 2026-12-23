@@ -479,7 +479,9 @@ async def whatsapp_signup(
                 continue
             # new to Cloud API: switch it on (the PIN is kept for re-registering). Never for a coexistence number:
             # it is already live next to the phone app, and registering it could cut that link.
-            if number.get("status") != "CONNECTED" and not body.coexistence:
+            # Meta's own is_on_biz_app decides; the browser's flag is only a second reason to leave it alone.
+            on_app = number.get("is_on_biz_app") or body.coexistence
+            if number.get("status") != "CONNECTED" and not on_app:
                 pin = f"{secrets.randbelow(10**6):06d}"
                 try:
                     await whatsapp.register_number(token, number["id"], pin)

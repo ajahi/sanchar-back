@@ -132,6 +132,14 @@ async def _run_signup() -> None:
         await db.execute(delete(SocialAccount).where(SocialAccount.tenant_id == t1.id, SocialAccount.platform == "whatsapp"))
         out = await whatsapp_signup(WhatsAppSignupIn(code="one-time-code", coexistence=True), tenant=t3, user=owner3, db=db)
         assert [o.phone_number_id for o in out] == ["33333", "44444"] and registered == []
+
+        # the browser said nothing, but Meta says the number is on the phone app: not registered either
+        async def on_app(token: str, waba_id: str) -> list[dict]:
+            return [{**n, "is_on_biz_app": True} for n in await _fake_signup_numbers(token, waba_id)]
+
+        social_accounts.whatsapp.fetch_waba_phone_numbers = on_app  # monkeypatch in the caller restores it
+        await signup(t3, owner3)
+        assert registered == []
         await db.rollback()
 
 
