@@ -114,7 +114,7 @@ async def find(photo_url: str, items: list[ShopMedia]) -> Match:
 # Fixed replies: no model writes a word about availability. Roman Nepali, then English.
 def reply_text(match: Match, prices: dict | None = None) -> str:
     if match.outcome == "options":
-        return ("Tapai le khojnu bhayeko yi madhye kunai ho? Kun ho bhannus, ani stock herera bhanchhu. "
+        return ("Tapai le khojnu bhayeko yi madhye kunai ho? Kun ho bhannuhos, ani stock herera bhanchhu. "
                 "(Is it one of these? Tell me which one and I will check the stock.)")
     m = match.items[0]
     price = f" Price Rs {p:,}." if (p := (prices or {}).get(m.campaign_id)) else ""

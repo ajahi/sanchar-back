@@ -1,5 +1,5 @@
-"""Customers are addressed as "tapai", never "timi": the model sometimes ends a request in the familiar form it would
-use with a friend ("... bhane bhanna.") despite the prompt. Fixed here by code, so it costs no model call.
+"""Customers are addressed as "tapai", never "timi", and asked in the highest form: "bhannuhos", or "bhannuhola" in an open
+request ("... chahiyo bhane"). The model often writes the shorter "bhannus", or the "bhanna" it would use with a friend. Fixed here by code, so it costs no model call.
 
 Only what is safe to change is changed: a familiar verb that ends the sentence (where Nepali puts a request), and the
 timi pronouns. "bhanna sakincha", "call garna milcha?" and anything inside a [label: ...] stay as they are.
@@ -35,6 +35,12 @@ _GIVE = re.compile(rf"\b(\w+i)deu{_END}")  # garideu, pathaideu -> garidinus, pa
 _WE = re.compile(r"\bhami\b(?!\s*lai)|\bhamro (?:team|staff)\b")
 _WHO = re.compile(rf"\b({_any(_PRONOUN)})\b", re.IGNORECASE)
 
+# Every "-nus" request (bhannus, garnus, lyaidinus) -> "-nuhos", or "-nuhola" after "bhane" / "bhaye". The words in the
+# tables above end in -nus, so they pass through here too.
+_NUS = re.compile(r"\b([A-Za-z]+nu)s\b")
+_NOT_NUS = {"bonus", "minus", "menus", "sinus", "venus", "genus", "linus", "janus"}  # English words and names
+_IF = re.compile(r"\b(?:bhane|bhaye)\b[^.!?\n]*$")
+
 _D = "ऀ-ॿ"  # Devanagari has no usable \b: its vowel signs are not word characters
 _DEV_VERB = re.compile(rf"(?<![{_D}])(?:भन्न|भन)(?=\s*(?:है|ल|न)?\s*(?:[।.!\n]|$))")
 _DEV_WHO = re.compile(rf"(?<![{_D}])(तिमीलाई|तिमी|तिम्रो)(?![{_D}])")
@@ -50,10 +56,16 @@ def _verb_if(m: re.Match) -> str:
     return m.group(0) if _WE.search(m.group(2)) else m.group(1) + m.group(2) + _ASK_IF[m.group(3)]
 
 
+def _highest(m: re.Match) -> str:
+    if m.group(0).lower() in _NOT_NUS:
+        return m.group(0)
+    return m.group(1) + ("hola" if _IF.search(m.string[: m.start()]) else "hos")
+
+
 def _polite(text: str) -> str:
     text = _VERB.sub(lambda m: {**_ASK, **_FAMILIAR}[m.group(1)], text)
     text = _GIVE.sub(r"\1dinus", _VERB_IF.sub(_verb_if, text))
-    text = _WHO.sub(_pronoun, text)
+    text = _NUS.sub(_highest, _WHO.sub(_pronoun, text)).replace("नुस्", "नुहोस्")
     return _DEV_WHO.sub(lambda m: _DEV[m.group(1)], _DEV_VERB.sub("भन्नुहोस्", text))
 
 

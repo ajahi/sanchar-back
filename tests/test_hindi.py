@@ -48,7 +48,7 @@ def _reply(monkeypatch, *answers) -> tuple[str, int]:
 
 
 def test_a_reply_with_hindi_is_rewritten_once(monkeypatch) -> None:
-    good = "Classic Corn Dog ko price Rs 300 ho. Kati piece chahiyo bhane bhannus."
+    good = "Classic Corn Dog ko price Rs 300 ho. Kati piece chahiyo bhane bhannuhola."
     assert _reply(monkeypatch, REAL, good) == (good, 2)
     assert _reply(monkeypatch, good) == (good, 1)  # a clean one costs nothing extra
 
@@ -59,7 +59,7 @@ def test_a_reply_with_hindi_is_rewritten_once(monkeypatch) -> None:
     httpx.ConnectError("down"),
 ])
 def test_a_bad_rewrite_is_not_used(monkeypatch, second) -> None:
-    fixed = "Classic Corn Dog ek piece ko price Rs 300 ho. Kati pieces chahiyo bhane bhannus."
+    fixed = "Classic Corn Dog ek piece ko price Rs 300 ho. Kati pieces chahiyo bhane bhannuhola."
     assert _reply(monkeypatch, REAL, second) == (fixed, 2)
 
 
@@ -71,7 +71,7 @@ def test_labels_survive(monkeypatch) -> None:
 def test_the_check_script_flags(monkeypatch) -> None:
     from scripts.reply_check import QUESTIONS, flags
 
-    assert flags([REAL], "Rs 300 ho.", "Classic Corn Dog Rs 300") == ["HINDI"]
+    assert flags([REAL], "Rs 300 ho.", "Classic Corn Dog Rs 300") == ["HINDI", "RUDE"]
     assert flags(["Kehi bhaye bhanna."], "2 ota, Rs 450", "Rs 300") == ["RUDE", "NUMBER 450"]
     assert "Classic corn dog ma kati pcs huncha!?" in QUESTIONS.read_text("utf-8")
     assert hindi.words(ORDER_STEPS) == []

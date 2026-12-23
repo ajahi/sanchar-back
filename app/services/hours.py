@@ -26,7 +26,7 @@ NEPAL = timezone(timedelta(hours=5, minutes=45))  # no daylight saving
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # datetime.weekday() order
 _NEPALI_DAYS = ("Sombar", "Mangalbar", "Budhabar", "Bihibar", "Shukrabar", "Shanibar", "Aaitabar")
 DEFAULT_MESSAGE = "Hami ahile banda chau, {opens} dekhi order lina sakchau."
-DEFAULT_CLOSED_MESSAGE = "Hami aaja banda chau. Asuvidha ko lagi maaf garnus."  # the owner closed without writing a message
+DEFAULT_CLOSED_MESSAGE = "Hami aaja banda chau. Asuvidha ko lagi maaf garnuhola."  # the owner closed without writing a message
 
 EXTRACT = """Below is a business's own information. Find its opening hours and reply with only a JSON object, no other text:
 {"mon": ["HH:MM", "HH:MM"], "tue": ..., "wed": ..., "thu": ..., "fri": ..., "sat": ..., "sun": ...}

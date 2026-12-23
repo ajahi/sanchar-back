@@ -153,7 +153,7 @@ async def closed_message(db: AsyncSession, tenant: Tenant, funnel: Funnel, knowl
     return None
 
 
-CONFIRM = "Yo order thik cha? Kei special request bhaye (jastai piro kam, chado chahiyo) pani bhannus."
+CONFIRM = "Yo order thik cha? Kei special request bhaye (jastai piro kam, chado chahiyo) pani bhannuhola."
 THANKS = "Dhanyabad! Tapai ko order paayau. Order confirm garna hamro team le chadai call garnecha."
 THANKS_OTHER = "Dhanyabad! Hamro team le chadai samparka garnecha."
 # A delivery place not in the website's delivery areas: the order is still taken and sent, staff call about it.

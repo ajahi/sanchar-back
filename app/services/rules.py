@@ -166,7 +166,7 @@ _ORDER_WORD = re.compile(
     r"|kati\s*(ota|wata|plate|piece)|how many",
     re.IGNORECASE,
 )
-_ASK_VERB = re.compile(r"dinus|dinuhos|pathaunus|pathaidinus|bhannus|share|tell me|let me know|send", re.IGNORECASE)
+_ASK_VERB = re.compile(r"(?:din|pathaidin|pathaun|bhann)u(?:s|\s?hos|\s?hola)|share|tell me|let me know|send", re.IGNORECASE)
 
 
 def _sentences(reply: str) -> list[str]:

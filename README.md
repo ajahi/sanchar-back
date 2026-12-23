@@ -124,7 +124,7 @@ which channel a chat is on.
   `tests/fixtures/reply_questions.txt` and flags Hindi, familiar forms and unknown numbers. When a reply goes wrong, add its
   question there. `LLM_MODEL=…` in front compares another model.
 - **Politeness:** customers are "tapai", never "timi". The prompt asks for it and `app/services/politeness.py` corrects what slips
-  through ("... bhane bhanna." → "bhannus") by code, with no model call. A new form it misses is one word in its lists.
+  through ("bhanna", "bhannus" → "bhannuhos" / "bhannuhola") by code, with no model call. A new form it misses is one word in its lists.
 - **Model:** Groq OpenAI-compatible API, `LLM_MODEL=openai/gpt-oss-120b` ($0.15 / $0.60 per million tokens),
   `reasoning_effort: low`. A reply costs about 4–7K prompt tokens (~$0.001).
 - **CAG, not RAG:** the tenant's whole Shop Info goes into the system prompt. No embeddings. Cap: 30,000
