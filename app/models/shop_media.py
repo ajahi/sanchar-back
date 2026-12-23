@@ -39,6 +39,8 @@ class ShopMedia(UUIDPKMixin, TimestampMixin, Base):
     fb_permalink: Mapped[Optional[str]] = mapped_column(Text)
 
     in_stock: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False)
+    # When a person last set in_stock (either way). NULL = nobody has: true is only the default then.
+    stock_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     # The campaign this photo belongs to (one photo per colour), and the order the bot sends them in.
     campaign_id: Mapped[Optional[uuid.UUID]] = mapped_column(

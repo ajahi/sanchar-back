@@ -219,6 +219,8 @@ async def save_funnel(body: FunnelIn, admin: CurrentUser, db: Annotated[AsyncSes
         raise HTTPException(status_code=422, detail="Two fields have the same key.")
     if {"save_order", "website_post"} & set(body.triggers) and not {"name", "phone", "address", "items"} <= set(keys):
         raise HTTPException(status_code=422, detail="save_order and website_post need fields name, phone, address and items.")
+    if "save_enquiry" in body.triggers and not {"name", "phone"} <= set(keys):
+        raise HTTPException(status_code=422, detail="save_enquiry needs fields name and phone.")
     if "website_post" in body.triggers and "save_order" not in body.triggers:
         raise HTTPException(status_code=422, detail="website_post sends the saved order: add save_order before it.")
     last = await db.scalar(select(func.max(Funnel.version)).where(Funnel.key == body.key))

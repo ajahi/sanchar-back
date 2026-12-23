@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     groq_url: str = "https://api.groq.com/openai/v1/chat/completions"  # overridable for load tests
     # Suggests a name + tags for uploaded shop photos (same Groq key). Any Groq model that takes images.
     vision_model: str = "qwen/qwen3.8-27b"
+    # Shops whose bot may answer a customer's product photo (services/photo_match.py): tenant ids, comma-separated, or
+    # "all". Empty = every customer photo goes to a person.
+    photo_match_tenants: str = ""
+    # "In stock" counts as available in a photo answer only if a person set it within this long; older = the team checks.
+    stock_confirm_hours: int = 24
     # Hosts a business's own online-order system may live on (services/kitchen.py): the server calls that
     # URL, so it is never a free-text field. Comma-separated.
     kitchen_hosts: str = "admin.thecubeventure.com"

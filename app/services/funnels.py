@@ -37,7 +37,8 @@ log = logging.getLogger(__name__)
 
 # save_order: onto the customer's sales lead (the Orders screen) and ping staff. notify: only ping staff.
 # website_post: into the business's own order system (kitchen.py), when it has one set to auto-send.
-TRIGGERS = ("save_order", "notify", "website_post")
+# save_enquiry: save_order for a funnel without items (a student, a booking): the same screen, its fields as one text.
+TRIGGERS = ("save_order", "save_enquiry", "notify", "website_post")
 # opening_hours: closed (hours read from Shop Info, services/hours.py) -> no orders; its "message" says when it opens.
 # rule: a behaviour rule (services/rules.py). tool: from the .md file's tools: list (funnel_md.TOOL_WHEN).
 CHECKS = ("opening_hours", "rule", "tool")
@@ -260,6 +261,13 @@ async def record(
     db.add(sub)
     if "save_order" in funnel.triggers and {"name", "phone", "items"} <= fields.keys():
         lead = await save_order(db, account=account, convo=convo, customer=customer, order=fields)
+        await db.flush()
+        sub.lead_id = lead.id
+    elif "save_enquiry" in funnel.triggers and {"name", "phone"} <= fields.keys():
+        text = "; ".join(f"{f['label'].split(',')[0].strip()}: {fields[f['key']]}" for f in funnel.fields
+                         if f["key"] in fields and f["key"] not in ("name", "phone"))
+        lead = await save_order(db, account=account, convo=convo, customer=customer, label=funnel.label,
+                                order={"name": fields["name"], "phone": fields["phone"], "address": "", "items": text})
         await db.flush()
         sub.lead_id = lead.id
     if "notify" in funnel.triggers:

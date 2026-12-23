@@ -83,7 +83,8 @@ async def capture_lead(
 
 
 async def save_order(
-    db: AsyncSession, *, account: SocialAccount, convo: Conversation, customer: Customer, order: dict
+    db: AsyncSession, *, account: SocialAccount, convo: Conversation, customer: Customer, order: dict,
+    label: str = "order",
 ) -> SalesLead:
     """Put the order the bot collected (name, phone, address, items: a funnel's confirmed label) on the customer's
     lead, creating the lead if needed: back to 'new' for staff to confirm, staff pinged. Each call is a new order
@@ -111,7 +112,7 @@ async def save_order(
         tenant_id=account.tenant_id,
         source_table="conversations",
         entity_id=convo.id,
-        subject=f"New order from {order['name']}",
+        subject=f"New {label} from {order['name']}",
         message=order["items"] + (f" (request: {order['requests']})" if order.get("requests") else ""),
         payload={"conversation_id": str(convo.id), "customer_id": str(customer.id), "phone": phone},
     )

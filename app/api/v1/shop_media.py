@@ -349,6 +349,8 @@ async def update_media(
     for field, value in changes.items():
         if value is not None or field == "campaign_id":  # campaign_id null = unassign
             setattr(row, field, value)
+    if changes.get("in_stock") is not None:  # setting it again to the same value confirms it
+        row.stock_checked_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(row)
     return row

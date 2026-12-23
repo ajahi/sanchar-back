@@ -1,5 +1,6 @@
 """Shop media request/response schemas."""
 import uuid
+from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -32,6 +33,7 @@ class ShopMediaOut(BaseModel):
     fb_post_id: Optional[str] = None  # photos posted to a Facebook Page from Sanchar
     fb_permalink: Optional[str] = None
     in_stock: bool
+    stock_checked_at: Optional[datetime] = None  # when a person last set in_stock; null = never
     campaign_id: Optional[uuid.UUID] = None
     sort_order: int = 0
 

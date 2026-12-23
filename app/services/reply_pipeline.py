@@ -29,6 +29,7 @@ from app.core.config import settings
 from app.core.log import log_failure
 from app.core.security import decrypt_token
 from app.db.session import async_session_factory
+from app.models.campaign import Campaign
 from app.models.conversation import Conversation
 from app.models.customer import Customer
 from app.models.handover import HandoverEvent
@@ -43,7 +44,7 @@ from app.models.funnel import FunnelSubmission
 from app.services.auto_reply import (
     build_system_prompt, expand_picks, generate_reply, photo_hint, sent_photos_note, split_long, split_photos,
 )
-from app.services import campaigns, funnels, hours, json_post, kitchen, quota, reply_queue, rules
+from app.services import campaigns, funnels, hours, json_post, kitchen, photo_match, quota, reply_queue, rules
 from app.services.email import send_email
 from app.services.meta import CHANNELS
 from app.services.notifications import create_notification
@@ -242,11 +243,15 @@ async def share_campaign(db: AsyncSession, convo, campaign, account, customer) -
             break  # the rest would most likely fail the same way (expired url, window closed)
 
 
-async def hand_over_photo(db: AsyncSession, convo, tenant, account, customer) -> None:
+async def hand_over_photo(
+    db: AsyncSession, convo, tenant, account, customer, *, note: str = "The bot did not answer; please reply.",
+    hold: bool = True, meta: dict | None = None,
+) -> None:
     """A customer's photo (usually "do you have this?") is for a person: the bot does not guess from
     pixels. Record the handover, ping the dashboard, tell the customer someone will look.
     ponytail: no mode flip, the reply timer takes over once a person answers; a sticky mode if photos
-    must keep the bot silent until someone clicks 'hand back'."""
+    must keep the bot silent until someone clicks 'hand back'.
+    hold=False: the customer was already answered (answer_photo), only tell the team. meta: for the holding reply."""
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=settings.human_pause_minutes)
     recent = await db.execute(
         select(HandoverEvent.id)
@@ -273,11 +278,11 @@ async def hand_over_photo(db: AsyncSession, convo, tenant, account, customer) ->
         source_table="conversations",
         entity_id=convo.id,
         subject=f"{who} sent a photo",
-        message="A customer sent an image. The bot did not answer; please reply.",
+        message=f"A customer sent an image. {note}",
         payload={"conversation_id": str(convo.id), "customer_id": str(customer.id), "reason": PHOTO_REASON},
     )
     # The holding reply is the bot talking: only when AI replies are on and the channel can send.
-    if not tenant.ai_auto_reply or account is None or not account.access_token_encrypted:
+    if not hold or not tenant.ai_auto_reply or account is None or not account.access_token_encrypted:
         return
     await db.commit()  # keep the handover even if sending the holding reply blows up below
     send_text = CHANNELS[account.platform].send_text
@@ -285,10 +290,108 @@ async def hand_over_photo(db: AsyncSession, convo, tenant, account, customer) ->
     try:
         await _send_as_ai(
             db, convo, lambda: send_text(token, acct, to, PHOTO_HOLDING_REPLY),
-            content=PHOTO_HOLDING_REPLY, meta={"model": settings.llm_model},
+            content=PHOTO_HOLDING_REPLY, meta={"model": settings.llm_model, **(meta or {})},
         )
     except httpx.HTTPError as exc:
         log.exception("sending photo holding reply failed for conversation %s: %s", convo.id, _meta_error(exc))
+
+
+async def unanswered_photos(db: AsyncSession, msg: Message) -> list[Message]:
+    """The customer's photos up to msg that nobody has answered yet, newest first. Customers send the photo and
+    "yo cha?" as two messages, and the queue only runs the last one: its job has to answer the photo too."""
+    answered = (
+        select(func.max(Message.created_at))
+        .where(Message.conversation_id == msg.conversation_id, Message.sender_type.in_(("ai", "agent")),
+               Message.created_at <= msg.created_at)
+        .scalar_subquery()
+    )
+    rows = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == msg.conversation_id, Message.sender_type == "customer",
+            Message.message_type == "image", Message.created_at <= msg.created_at,
+            Message.created_at > msg.created_at - timedelta(minutes=settings.reply_max_age_minutes),
+            or_(answered.is_(None), Message.created_at > answered),
+        )
+        .order_by(Message.created_at.desc())
+    )
+    return list(rows.scalars())
+
+
+async def answer_photo(db: AsyncSession, convo, tenant, account, customer, waiting: list[Message]) -> None:
+    """The customer's photo matched to the shop's products (services/photo_match): a fixed reply with our own photo
+    of the item, its availability read from the database just before sending. Anything unclear goes to a person."""
+    several = len(waiting) > 1 or len((waiting[0].meta or {}).get("attachments") or []) > 1
+    url = waiting[0].media_url
+    if several or not url:  # ponytail: WhatsApp photos come as an id, not a url: a person, until that is fetched
+        match = photo_match.Match("none", why="several photos" if several else "no photo link")
+    else:
+        items = await photo_match.catalog(db, tenant.id)
+        await db.commit()  # don't hold a DB connection through the model calls
+        match = await photo_match.find(url, items)
+    log.info("photo in conversation %s: %s %s %s", convo.id, match.outcome, [str(m.id) for m in match.items], match.why)
+    if await human_active(db, convo.id):
+        return
+    if match.items:  # read again: the owner may have marked it sold out, or removed it, during the model calls
+        ids = [m.id for m in match.items]
+        fresh = await db.execute(
+            select(ShopMedia).where(ShopMedia.id.in_(ids), ShopMedia.tenant_id == tenant.id)
+            .execution_options(populate_existing=True)
+        )
+        by_id = {m.id: m for m in fresh.scalars()}
+        match.items = [by_id[i] for i in ids if i in by_id]
+    meta = {"photo_match": {"outcome": match.outcome if match.items else "none", "ids": [str(m.id) for m in match.items]}}
+    if not match.items:
+        await hand_over_photo(db, convo, tenant, account, customer, meta=meta,
+                              note=f"The bot did not answer ({match.why or 'the item was removed'}); please reply.")
+        return
+    prices = dict((await db.execute(
+        select(Campaign.id, Campaign.price).where(
+            Campaign.id.in_([m.campaign_id for m in match.items if m.campaign_id]), Campaign.status == "active",
+            Campaign.tenant_id == tenant.id)
+    )).tuples().all())
+    text = photo_match.reply_text(match, prices)
+    channel = CHANNELS[account.platform]
+    token, acct, to = decrypt_token(account.access_token_encrypted), account.external_account_id, customer.external_user_id
+    try:
+        await _send_as_ai(db, convo, lambda: channel.send_text(token, acct, to, text), content=text,
+                          meta={"model": settings.vision_model, **meta})
+        for n, media in enumerate(match.items):
+            await _send_as_ai(
+                db, convo, lambda media=media: channel.send_image(token, acct, to, media.url), message_type="image",
+                media_url=media.url, content=None if n else sent_photos_note([m.title or "photo" for m in match.items]),
+                meta={"media_id": str(media.id)},
+            )
+    except httpx.HTTPError as exc:
+        # "Is it this one?" without the picture (or no answer at all): a person has to finish it
+        log.warning("photo answer failed for conversation %s: %s", convo.id, _meta_error(exc))
+        await hand_over_photo(db, convo, tenant, account, customer, hold=False, note="The bot's answer was not fully sent; please check.")
+        return
+    if match.outcome == "match" and photo_match.stock_state(match.items[0]) == "unconfirmed":
+        await hand_over_photo(
+            db, convo, tenant, account, customer, hold=False,
+            note=f"It looks like {match.items[0].title}. Is it in stock? The bot told the customer you will check.",
+        )
+
+
+async def photo_note(db: AsyncSession, tenant_id, conversation_id) -> str:
+    """The note about the customer's last photo (24 h), with the stock as it is now, for their next text.
+    None once a person has written since: what they said about it counts, and it is in the history."""
+    person = aliased(Message)
+    found = await db.scalar(
+        select(Message.meta["photo_match"])
+        .where(Message.conversation_id == conversation_id, Message.sender_type == "ai", Message.meta.has_key("photo_match"),
+               Message.created_at > datetime.now(timezone.utc) - timedelta(hours=24),
+               ~exists().where(person.conversation_id == conversation_id, person.sender_type == "agent",
+                               person.created_at > Message.created_at))
+        .order_by(Message.created_at.desc()).limit(1)
+    )
+    if not found:
+        return ""
+    items = (await db.execute(
+        select(ShopMedia).where(ShopMedia.tenant_id == tenant_id, ShopMedia.id.in_(found["ids"]))
+    )).scalars().all() if found["ids"] else []
+    return photo_match.note(found["outcome"], list(items))
 
 
 async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> None:
@@ -332,6 +435,16 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
     if not is_photo and not (msg.content or "").strip():
         return
 
+    # Shops with photo matching on: answer the photo, also when its question came as a second message.
+    matching = photo_match.enabled(tenant.id)
+    if (
+        matching and tenant.ai_auto_reply and not person_handling and customer is not None
+        and account is not None and account.access_token_encrypted
+        and (waiting := await unanswered_photos(db, msg)) and not await quota.exhausted(db, tenant)
+    ):
+        await answer_photo(db, convo, tenant, account, customer, waiting)
+        return
+
     # A photo is flagged for a person even when AI replies are off (nobody else will mark it).
     if is_photo:
         if customer is None or person_handling:
@@ -367,6 +480,7 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
     areas = await delivery_areas(db, tenant.id)
     catalog, spelled = await menu_catalog(db, tenant.id), await shop_spellings(db, tenant.id)
     tool_notes = await funnels.run_tools(db, funnel, customer)
+    photo_notes = [n] if matching and (n := await photo_note(db, tenant.id, convo.id)) else []
 
     prior = (
         await db.execute(
@@ -397,7 +511,7 @@ async def auto_reply(db: AsyncSession, message_id, *, queued: bool = False) -> N
                                 funnels.prompt_block(funnel)),
             history,
             msg.content,
-            _hint(msg.content, listed, closed, areas, [*tool_notes, *ruled.notes]),
+            _hint(msg.content, listed, closed, areas, [*tool_notes, *ruled.notes, *photo_notes]),
         )
     except Exception:  # noqa: BLE001 — stay quiet rather than send something wrong; a person can answer
         log.exception("LLM failed for conversation %s", convo.id)

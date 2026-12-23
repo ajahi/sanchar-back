@@ -118,6 +118,8 @@ which channel a chat is on.
 
 ## 2. The AI bot
 
+- **Politeness:** customers are "tapai", never "timi". The prompt asks for it and `app/services/politeness.py` corrects what slips
+  through ("... bhane bhanna." → "bhannus") by code, with no model call. A new form it misses is one word in its lists.
 - **Model:** Groq OpenAI-compatible API, `LLM_MODEL=openai/gpt-oss-120b` ($0.15 / $0.60 per million tokens),
   `reasoning_effort: low`. A reply costs about 4–7K prompt tokens (~$0.001).
 - **CAG, not RAG:** the tenant's whole Shop Info goes into the system prompt. No embeddings. Cap: 30,000
@@ -164,7 +166,14 @@ Starter topic suggestions exist per business type. Tips that proved to matter:
 - **Sets:** a picked photo grows into its set, up to 10 (`expand_picks`). Photos sharing the tag the customer
   asked for (all pages tagged `menu`), or tagged exactly alike, are sent in upload order. The history gets one
   line, `[sent 5 photos: …]`, so photos don't push the conversation out of the 6-message memory.
-- **Customer sends a photo** → the bot does not answer it: a handover notification goes out, plus one holding reply.
+- **Customer sends a photo** → a handover notification goes out, plus one holding reply. For shops in
+  `PHOTO_MATCH_TENANTS` the bot tries to answer first (`services/photo_match.py`, Instagram and Messenger only):
+  - The vision model says what the photo is, then compares it with up to 3 of the shop's photos, one pair per call.
+  - The reply is a fixed text, never the model's: "Is it this one?" with our own photo. Stock is read just before sending.
+  - It says "available" only if someone set the in-stock flag within `STOCK_CONFIRM_HOURS` (`shop_media.stock_checked_at`);
+    the flag is true by default. Otherwise the customer is told the team will check, and the team is notified.
+  - Several look-alikes → "is it one of these?". Payment slips, damaged items, several photos, no match → a person.
+  - Try it on real photos before switching a shop on: `python -m scripts.photo_match_test <tenant_id> photos/*.jpg`.
 
 ---
 
@@ -185,6 +194,10 @@ Starter topic suggestions exist per business type. Tips that proved to matter:
 `split_order` strips the label. A label without a real phone number (≥ 7 digits) is ignored; the model
 sometimes copies the template. `save_order` puts `{name, phone, address, items}` in `sales_leads.metadata.order`.
 A changed order resets the status to `new` and notifies staff.
+
+**Other flows** are files in `funnels/*.md`, picked by a word of the business type or by the super admin. `consultancy.md`
+collects a student enquiry (country/course, last study, English test, intake, counselling time). Its `save_enquiry`
+trigger puts it on the lead like an order, all its answers as one text in `order.items`, so it shows in the Orders view.
 
 **Orders view** (frontend `OrdersModal.tsx`, API `GET /leads?status=`, `PATCH /leads/{id}`): tabs TO CONFIRM /
 CONFIRMED / CANCELLED / ALL. Staff call the customer, then mark the order. Statuses are `new | confirmed | cancelled`.

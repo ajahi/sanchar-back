@@ -276,6 +276,7 @@ flowchart TD
 
 ### Core Pipeline Safeguards:
 * **The Sliding Human Takeover Window (`human_active`)**: Checks if any `agent` message was sent in this thread within the last `HUMAN_PAUSE_MINUTES` (default: 10 min). Any staff reply—from the Sanchar inbox or native Meta apps—silences the bot.
+* **Photo Matching (`answer_photo`, only tenants in `PHOTO_MATCH_TENANTS`)**: The photo is compared with the shop's own product photos and answered with a fixed text; anything unclear falls through to the handover below. See README, section 3.
 * **Photo Handover Protocol (`hand_over_photo`)**: Incoming photos trigger a `HandoverEvent`, alert the team, and dispatch a polite holding message:
   > *"Tapai ko photo pauna payo. Hamro team le herera chadai reply garnu hunchha. (Thanks for the photo, our team will check it and reply shortly.)"*
 * **Connection Pool Optimization**: Before invoking external LLM or Graph API endpoints (1–3 seconds), `await db.commit()` releases the database connection back to the pool, preventing connection exhaustion under heavy load.
