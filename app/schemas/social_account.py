@@ -44,6 +44,7 @@ class WhatsAppSignupIn(BaseModel):
     """Connect WhatsApp button: the one-time code Meta's Embedded Signup popup hands the browser."""
 
     code: str = Field(min_length=10, max_length=2000)
+    coexistence: bool = False  # the popup said the number is also in the WhatsApp Business app (QR flow)
 
 
 class FacebookPageOut(BaseModel):

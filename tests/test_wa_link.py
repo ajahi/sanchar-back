@@ -9,7 +9,7 @@ import asyncio
 import httpx
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.api.v1 import social_accounts
 from app.api.v1.social_accounts import _get_or_create_account, link_whatsapp, whatsapp_signup
@@ -123,6 +123,15 @@ async def _run_signup() -> None:
         assert decrypt_token(new.access_token_encrypted) == "business-tok" and "pin_encrypted" in new.meta
 
         assert await _status(signup(t2, owner2)) == 409  # both numbers belong to tenant1: nothing linked
+
+        # coexistence (QR flow): a number that is not CONNECTED yet is still never registered
+        registered.clear()
+        t3, owner3, _ = await _get_or_create_account(db, ig_user_id="ig-s3", username="signup3", **kw)
+        t3 = await db.get(Tenant, t3.id)
+        # free tenant1's numbers first (a linked number is never moved)
+        await db.execute(delete(SocialAccount).where(SocialAccount.tenant_id == t1.id, SocialAccount.platform == "whatsapp"))
+        out = await whatsapp_signup(WhatsAppSignupIn(code="one-time-code", coexistence=True), tenant=t3, user=owner3, db=db)
+        assert [o.phone_number_id for o in out] == ["33333", "44444"] and registered == []
         await db.rollback()
 
 

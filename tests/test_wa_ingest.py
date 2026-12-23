@@ -8,7 +8,7 @@ import asyncio
 
 from sqlalchemy import select
 
-from app.api.v1.webhooks import ingest_whatsapp_message
+from app.api.v1.webhooks import ingest_whatsapp_echo, ingest_whatsapp_message
 from app.core.security import encrypt_token
 from app.db.session import async_session_factory
 from app.models.conversation import Conversation
@@ -55,6 +55,19 @@ async def _run() -> None:
             ("wamid.1", "text", "hi"),
             ("wamid.2", "image", "this one?"),
         ]
+
+        # coexistence: the owner answers from the WhatsApp Business app -> an 'agent' message in the same chat
+        echo = {"from": "9779811111111", "to": "9779800000000", "id": "wamid.e1", "timestamp": "1700000100",
+                "type": "text", "text": {"body": "ho, xa"}}
+        for _ in range(2):  # second = Meta redelivery
+            await ingest_whatsapp_echo(db, "pn-1", echo)
+        await ingest_whatsapp_echo(db, "pn-unknown", {**echo, "id": "wamid.e2"})
+        await ingest_whatsapp_echo(db, "pn-1", {**echo, "id": "wamid.e3", "to": "9779822222222"})  # owner wrote first
+        convos = (await db.execute(select(Conversation).where(Conversation.tenant_id == t.id))).scalars().all()
+        assert len(convos) == 2
+        msgs = (await db.execute(select(Message).where(Message.conversation_id == convo.id))).scalars().all()
+        assert sorted((m.sender_type, m.content) for m in msgs) == [
+            ("agent", "ho, xa"), ("customer", "hi"), ("customer", "this one?")]
         await db.rollback()
 
 

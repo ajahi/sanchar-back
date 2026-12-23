@@ -477,7 +477,9 @@ async def whatsapp_signup(
             if account is None:
                 log.warning("whatsapp number %s already linked to another tenant; skipped", number["id"])
                 continue
-            if number.get("status") != "CONNECTED":  # new to Cloud API: switch it on (the PIN is kept for re-registering)
+            # new to Cloud API: switch it on (the PIN is kept for re-registering). Never for a coexistence number:
+            # it is already live next to the phone app, and registering it could cut that link.
+            if number.get("status") != "CONNECTED" and not body.coexistence:
                 pin = f"{secrets.randbelow(10**6):06d}"
                 try:
                     await whatsapp.register_number(token, number["id"], pin)

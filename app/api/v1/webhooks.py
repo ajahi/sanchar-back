@@ -608,6 +608,65 @@ async def stamp_whatsapp_event(
     await stamp_webhook_event(db, "whatsapp", phone_number_id, waba_id=waba_id)
 
 
+async def _whatsapp_customer(db: AsyncSession, account, wa_id: str, name: str | None) -> tuple[Customer, bool]:
+    """The tenant's customer for this wa_id (their phone number, digits only), created if new -> (customer, is_new)."""
+    customer = (
+        await db.execute(
+            select(Customer).where(Customer.tenant_id == account.tenant_id, Customer.external_user_id == wa_id)
+        )
+    ).scalar_one_or_none()
+    if customer is None:
+        customer = Customer(
+            tenant_id=account.tenant_id,
+            external_user_id=wa_id,
+            external_username=f"+{wa_id}",
+            phone=f"+{wa_id}",
+            name=name,
+        )
+        db.add(customer)
+        await db.flush()
+        return customer, True
+    if name and not customer.name:
+        customer.name = name
+    return customer, False
+
+
+async def ingest_whatsapp_echo(db: AsyncSession, phone_number_id: str, msg: dict) -> None:
+    """Store one `smb_message_echoes` item: a reply the owner typed in the WhatsApp Business app on a number
+    connected with coexistence. Stored as an 'agent' message, which pauses the bot like a person answering
+    (see reply_pipeline.human_active). Same idempotency as an Instagram echo; never queues a reply."""
+    account = await _find_account(db, "whatsapp", phone_number_id)
+    if account is None or not msg.get("id") or not msg.get("to"):
+        return
+    customer, customer_is_new = await _whatsapp_customer(db, account, msg["to"], None)  # "to" = the customer
+    ts = msg.get("timestamp")
+    sent_at = datetime.fromtimestamp(int(ts), tz=timezone.utc) if ts else datetime.now(timezone.utc)
+    convo, convo_is_new = await _get_or_create_conversation(
+        db, account, customer, fresh=customer_is_new, last_message_at=sent_at
+    )
+    kind = msg.get("type", "text")
+    if await claim_own_echo(db, convo.id, msg["id"], kind):
+        return  # the bot's own message, if Meta echoes those too: not a person replying
+    part = msg.get(kind) or {}
+    await db.execute(
+        pg_insert(Message)
+        .values(
+            conversation_id=convo.id,
+            external_message_id=msg["id"],
+            sender_type="agent",
+            message_type=kind,
+            content=part.get("body") if kind == "text" else part.get("caption"),
+            meta={"whatsapp_echo": msg},
+        )
+        .on_conflict_do_nothing(
+            index_elements=["external_message_id"],
+            index_where=Message.external_message_id.isnot(None),
+        )
+    )
+    if not convo_is_new:
+        convo.last_message_at = max(convo.last_message_at or sent_at, sent_at)
+
+
 async def ingest_whatsapp_message(
     db: AsyncSession, phone_number_id: str, contacts: list[dict], msg: dict
 ) -> tuple | None:
@@ -630,27 +689,7 @@ async def ingest_whatsapp_message(
         ),
         None,
     )
-    customer = (
-        await db.execute(
-            select(Customer).where(
-                Customer.tenant_id == account.tenant_id,
-                Customer.external_user_id == wa_id,
-            )
-        )
-    ).scalar_one_or_none()
-    customer_is_new = customer is None
-    if customer is None:
-        customer = Customer(
-            tenant_id=account.tenant_id,
-            external_user_id=wa_id,
-            external_username=f"+{wa_id}",
-            phone=f"+{wa_id}",
-            name=name,
-        )
-        db.add(customer)
-        await db.flush()
-    elif name and not customer.name:
-        customer.name = name
+    customer, customer_is_new = await _whatsapp_customer(db, account, wa_id, name)
 
     ts = msg.get("timestamp")
     last_message_at = (
@@ -797,6 +836,10 @@ async def ingest_payload(db: AsyncSession, obj: str, payload: dict) -> tuple[dic
                     "whatsapp status for %s: %s %s", phone_number_id, st.get("status"),
                     "; ".join(f"{e.get('code')} {e.get('title')}" for e in st.get("errors") or []),
                 )
+            if change.get("field") == "smb_message_echoes":  # coexistence: owner replied in the phone app
+                for echo in value.get("message_echoes", []):
+                    log.info("whatsapp event for %s: echo (%s)", phone_number_id, echo.get("type"))
+                    await ingest_whatsapp_echo(db, phone_number_id, echo)
             for msg in value.get("messages", []):
                 log.info("whatsapp event for %s: message (%s)", phone_number_id, msg.get("type"))
                 if job := await ingest_whatsapp_message(
