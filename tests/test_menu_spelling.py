@@ -57,6 +57,15 @@ def test_a_word_written_right_in_a_few_names_lists_them():
     assert hint("2 ota chicken dry mix") == ""  # one item, named in full: the menu text is enough
 
 
+def test_every_corn_dog_is_named_joined_or_plural():
+    dogs = ("Classic Corn Dog (Rs 300", "Corn Dog Platter (Rs 400", "Fries Corn Dog (Rs 450", "Mozzarella Corn Dog (Rs 500",
+            "Noodles Corn Dog (Rs 400")
+    for text in ("corn dog kati ho?", "corndog kati ho?", "corn dogs cha?", "Corndogs price?"):
+        h = hint(text)
+        assert all(d in h for d in dogs) and "Sauteed" not in h, text
+    assert hint("classic corn dog kati ho?") == hint("classic corndog kati ho?") == ""  # one named: only its price
+
+
 def test_ordinary_chat_gets_no_note():
     for text in ("hello", "namaste", "order garnu milcha?", "momo kati ho?", "spicy kam garnus", "delivery painxa?",
                  "aaja khulla cha?", "thik xa dhanyabad", "Expert ma 2nd floor ma lyaidinu na", "phone ta uthyna ta"):

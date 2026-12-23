@@ -271,6 +271,17 @@ def _shown(p: dict) -> str:
     return f"{p['name'].strip()} (Rs {p['price']}{', ' + cat if cat else ''})"
 
 
+def _as_menu_writes(words: list[str], names: list[list[str]]) -> list[str]:
+    """Their words, joined and plural ones as the menu writes them: "corndog" -> corn, dog; "burgers" -> burger."""
+    known = {w for ns in names for w in ns}
+    pairs = {a + b: [a, b] for ns in names for a, b in zip(ns, ns[1:]) if len(a) > 2 and len(b) > 2}
+    out = []
+    for w in words:
+        one = w[:-1] if len(w) > 3 and w.endswith("s") else w
+        out += [w] if w in known else pairs.get(w) or pairs.get(one) or ([one] if one in known else [w])
+    return out
+
+
 def item_hint(
     text: str, catalog: list[dict], spelled: dict[str, str] | None = None,
     describing: set[str] | None = None, chat: set[str] | None = None,
@@ -288,6 +299,7 @@ def item_hint(
         return ""
     names = [(p, _norm(p["name"]).split()) for p in catalog]
     menu_words = {w for _, ns in names for w in ns}
+    words = _as_menu_writes(words, [ns for _, ns in names])
     by_sound: dict[str, set[str]] = {}
     for w in menu_words:
         if len(w) >= 4 and len(s := sound(w)) >= 3:

@@ -1,0 +1,26 @@
+# Real and typical customer messages for scripts/reply_check.py. Add the message whenever a reply goes wrong: one line, for good.
+Classic corn dog ma kati pcs huncha!?
+corn dog kati ho?
+corndog ke ke cha?
+burger kati ho?
+pizza ke ke cha?
+namaste
+menu pathaunus na
+momo kati ho?
+duita momo garidinus
+kati bela samma khulla huncha?
+delivery huncha? charge kati?
+eSewa bata tirna milcha?
+sabai bhanda sasto ke cha?
+veg ma ke ke cha?
+aaja offer cha?
+piro kam garna milcha?
+5 jana ko lagi ke ramro huncha?
+location kaha ho?
+thank you dai
+yo item ma ke ke halna huncha?
+order cancel garna milcha?
+kati time lagcha aauna?
+bholi ko lagi table book garna milcha?
+do you have anything without egg?
+नमस्ते, मोमोको मूल्य कति हो?

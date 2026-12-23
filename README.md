@@ -118,6 +118,11 @@ which channel a chat is on.
 
 ## 2. The AI bot
 
+- **Hindi:** the model slips into it. `app/services/hindi.py` spots any Hindi grammar word (a small, closed set) and the reply is
+  rewritten once; a rewrite that changes a number or label is thrown away and the plain words are swapped instead.
+- **Check replies before a deploy:** `python -m scripts.reply_check <tenant_id>` asks the real model every question in
+  `tests/fixtures/reply_questions.txt` and flags Hindi, familiar forms and unknown numbers. When a reply goes wrong, add its
+  question there. `LLM_MODEL=…` in front compares another model.
 - **Politeness:** customers are "tapai", never "timi". The prompt asks for it and `app/services/politeness.py` corrects what slips
   through ("... bhane bhanna." → "bhannus") by code, with no model call. A new form it misses is one word in its lists.
 - **Model:** Groq OpenAI-compatible API, `LLM_MODEL=openai/gpt-oss-120b` ($0.15 / $0.60 per million tokens),
