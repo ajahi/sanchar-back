@@ -41,7 +41,7 @@ async def _run() -> None:
             assert await invite("INVITE-NEW@example.com") == taken  # capitals make no difference
             assert await invite("invite-owner@example.com", "admin") == taken  # the owner themselves
             assert await invite("invite-other@example.com") == taken  # another shop's login
-            assert await invite("invite-new+2@example.com") == (422, "Invalid email")
+            assert await invite("invite-new+2@example.com") == (422, "Staff invite mail must not contain + in it.")
             assert await db.scalar(select(func.count()).select_from(User).where(User.tenant_id == a.id)) == 2
 
             member = await db.scalar(select(User).where(User.email == "invite-new@example.com"))

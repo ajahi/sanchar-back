@@ -20,11 +20,11 @@ def needs_email(user: User) -> bool:
     return user.email.endswith(_NO_EMAIL) and any(r.name == "owner" for r in user.roles)
 
 
-def refuse_plus_address(email: str) -> None:
+def refuse_plus_address(email: str, detail: str = "Invalid email") -> None:
     """New logins only: name+1@gmail.com and name@gmail.com are one mailbox, so one person could open many accounts.
     Raised here, not in the schemas: the UI shows a text `detail`, not a validation list."""
     if "+" in email:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid email")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
 
 
 async def find_login(db: AsyncSession, email: str) -> Optional[User]:

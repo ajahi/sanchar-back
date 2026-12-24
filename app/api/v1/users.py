@@ -53,7 +53,7 @@ async def create_user(
     # Until we know an Instagram owner's own email, they could invite themselves and end up with two logins.
     if needs_email(actor):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Add your own email first, then invite staff")
-    refuse_plus_address(str(body.email))
+    refuse_plus_address(str(body.email), "Staff invite mail must not contain + in it.")
     if await find_login(db, str(body.email)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
     roles = await get_roles_by_names(db, [body.role])
