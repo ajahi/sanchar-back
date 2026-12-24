@@ -896,14 +896,24 @@ async def _after_login(account_id: uuid.UUID) -> None:
     await _backfill(account_id)
 
 
-# Same look as the frontend's Loader. The browser keeps this page painted while /finish works.
-_FINISH_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Sanchar</title>
+# Same look as the frontend's preloader (next-app: src/components/Loader.tsx, Loader.module.css, SancharLogo.tsx): change
+# both together. The browser keeps this page painted while /finish works.
+_FINISH_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sanchar</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#FAF3E0;color:#1A1A1A}
-.ring{width:48px;height:48px;box-sizing:border-box;border:4px solid #000;border-top-color:#B8251B;border-radius:50%;animation:spin 1s linear infinite}
-p{font:bold 12px monospace;text-transform:uppercase;letter-spacing:.1em}
-@keyframes spin{to{transform:rotate(360deg)}}
-</style></head><body><div class="ring" role="status"></div><p>Igniting Workstation...</p>
+body{margin:0;position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#FAF3E0;color:#2A211B}
+svg{width:96px;height:96px;color:#CC3316}
+p{margin:0;font:600 14px/20px Archivo,system-ui,sans-serif}
+.flag{transform-origin:385px 230px;animation:flag 1.8s ease-in-out infinite}
+@keyframes flag{0%,15%{transform:rotate(0deg) scaleX(1)}40%,65%{transform:rotate(-90deg) scaleX(1.45)}90%,100%{transform:rotate(0deg) scaleX(1)}}
+@media (prefers-reduced-motion:reduce){.flag{animation:none}}
+</style></head><body role="status">
+<svg viewBox="0 0 600 600" fill="none" stroke="currentColor" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M345 430V550M395 430V550" stroke-width="24"/>
+<path d="M120 430V230C120 145 195 125 290 125L490 155C540 165 560 205 560 260V430Z" fill="currentColor" fill-opacity=".04"/>
+<path d="M120 430V230C120 145 195 125 290 125L310 145V430Z"/>
+<g fill="currentColor" stroke="none"><rect x="155" y="240" width="95" height="24" rx="12"/><circle cx="385" cy="230" r="22"/>
+<path class="flag" d="M385 218H515V288H465V242H385Z"/></g></svg>
+<p>Loading Sanchar…</p>
 <script>setTimeout(function(){location.replace("finish?__QS__")},50)</script></body></html>"""
 
 
