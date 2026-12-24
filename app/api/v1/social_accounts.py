@@ -52,6 +52,7 @@ from app.schemas.social_account import (
 )
 from app.services.audit import record_audit
 from app.services.email import send_signup_notice
+from app.services.logins import instagram_placeholder
 from app.api.v1.webhooks import backfill_recent_conversations
 from app.services.meta import facebook, instagram, whatsapp
 from app.services.rbac import get_roles_by_names
@@ -162,7 +163,7 @@ async def _get_or_create_account(
         owner = User(
             tenant_id=tenant.id,
             name=username or "Instagram Owner",
-            email=f"ig_{ig_user_id}@instagram.local",  # IG basic scope gives no email
+            email=instagram_placeholder(ig_user_id),  # IG basic scope gives no email
             username=username,
             verified=True,  # authenticated by Instagram
             roles=owner_roles,
@@ -204,7 +205,7 @@ async def _get_or_create_account(
         owner = User(
             tenant_id=account.tenant_id,
             name=username or "Instagram Owner",
-            email=f"ig_{ig_user_id}@instagram.local",
+            email=instagram_placeholder(ig_user_id),
             verified=True,
             roles=await get_roles_by_names(db, ["owner"]),
         )

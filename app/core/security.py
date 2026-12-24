@@ -95,6 +95,16 @@ def create_email_verify_token(user_id: str) -> str:
     )
 
 
+OWNER_EMAIL = "owner_email"
+
+
+def create_owner_email_token(user_id: str, email: str) -> str:
+    """Emailed to the address an Instagram owner wants to log in with; opening it proves the mailbox is real."""
+    return _create_token(
+        user_id, OWNER_EMAIL, timedelta(hours=settings.email_verify_expire_hours), email=email
+    )
+
+
 def decode_token(token: str) -> dict[str, Any]:
     """Decode and validate a JWT. Raises JWTError on invalid/expired tokens."""
     return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
@@ -137,6 +147,8 @@ __all__ = [
     "create_oauth_state",
     "create_email_verify_token",
     "EMAIL_VERIFY",
+    "OWNER_EMAIL",
+    "create_owner_email_token",
     "decode_oauth_state",
     "decode_token",
     "set_session_cookie",

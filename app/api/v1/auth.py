@@ -14,8 +14,10 @@ from app.core.security import (
     JWTError,
     clear_session_cookie,
     EMAIL_VERIFY,
+    OWNER_EMAIL,
     create_access_token,
     create_email_verify_token,
+    create_owner_email_token,
     hash_password,
     set_session_cookie,
     create_refresh_token,
@@ -29,12 +31,15 @@ from app.models.user import User
 from app.schemas.auth import (
     AccessToken,
     EmailRequest,
+    OwnerEmailRequest,
     RefreshRequest,
     RegisterRequest,
     TokenPair,
     VerifyRequest,
 )
-from app.services.email import send_signup_notice, send_verification_email
+from app.services.audit import record_audit
+from app.services.email import send_owner_email_link, send_signup_notice, send_verification_email
+from app.services.logins import EMAIL_TAKEN, find_login, needs_email, refuse_plus_address, retire_login
 from app.services.rbac import get_roles_by_names
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -135,6 +140,7 @@ async def register(
 ) -> dict:
     """Create tenant + owner (unverified) and email a confirmation link. No session yet."""
     email = str(body.email).lower()
+    refuse_plus_address(email)
     existing = (
         await db.execute(select(User).where(User.email == email))
     ).scalar_one_or_none()
@@ -217,6 +223,77 @@ async def verify_email(
     )
 
 
+def _taken_from(owner: User, login: User | None) -> bool:
+    """May the owner not have this email? Their own staff login (they invited themselves) may be replaced."""
+    return login is not None and (login.tenant_id != owner.tenant_id or any(r.name == "owner" for r in login.roles))
+
+
+@router.post("/owner-email", status_code=status.HTTP_202_ACCEPTED)
+async def add_owner_email(
+    body: OwnerEmailRequest, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)], bg: BackgroundTasks
+) -> dict:
+    """An owner who signed up with Instagram adds an email and password to the same account. The email counts once its
+    link is opened. The password is set here, by the owner: whoever opens a mistyped address gets nothing."""
+    if not needs_email(user):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Your account already has an email")
+    email = str(body.email).lower()
+    refuse_plus_address(email)
+    login = await find_login(db, email)
+    if _taken_from(user, login):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
+    user.password_hash = hash_password(body.password)
+    tenant = await db.get(Tenant, user.tenant_id)
+    shop = tenant.name
+    await db.commit()
+    bg.add_task(send_owner_email_link, email, shop, create_owner_email_token(str(user.id), email), login is not None)
+    return {"replaces_staff": login is not None}
+
+
+@router.post("/owner-email/confirm")
+async def confirm_owner_email(body: VerifyRequest, db: Annotated[AsyncSession, Depends(get_db)]) -> dict:
+    """Opens no session: the link proves the mailbox, not that the reader is the owner."""
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST, detail="This confirmation link is invalid or has expired"
+    )
+    try:
+        payload = decode_token(body.token)
+    except JWTError:
+        raise invalid
+    if payload.get("type") != OWNER_EMAIL:
+        raise invalid
+    email = payload["email"]
+    user = await db.get(User, payload["sub"])
+    if user is None or user.status != "active":
+        raise invalid
+    if user.email == email:  # opened twice
+        return {"email": email}
+    if not needs_email(user):  # another address was confirmed first
+        raise invalid
+    login = await find_login(db, email)
+    taken = HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
+    if _taken_from(user, login):
+        raise taken
+    if login is not None:
+        retire_login(login)
+        await db.flush()  # frees the unique address before the owner takes it
+    user.email = email
+    await record_audit(
+        db,
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        action="owner_email_added",
+        entity_type="user",
+        entity_id=user.id,
+        meta={"email": email, "replaced_staff": str(login.id) if login else None},
+    )
+    try:
+        await db.commit()
+    except IntegrityError:  # someone registered it this moment
+        await db.rollback()
+        raise taken
+    return {"email": email}
+
+
 @router.get("/me")
 async def me(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]) -> dict:
     """Who is signed in and with which roles (the UI routes super admins to /admin)."""
@@ -225,6 +302,7 @@ async def me(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]) ->
         "id": user.id,
         "name": user.name,
         "email": user.email,
+        "needs_email": needs_email(user),  # an Instagram owner who has not added one
         "roles": [r.name for r in user.roles],
         "tenant_name": tenant.name if tenant else None,
     }

@@ -14,6 +14,7 @@ from app.models.user import User
 from app.schemas.user import UserCreate, UserOut, UserUpdate
 from app.services.audit import record_audit
 from app.services.email import send_staff_invite_email
+from app.services.logins import EMAIL_TAKEN, find_login, needs_email, refuse_plus_address, retire_login
 from app.services.notifications import create_notification
 from app.services.rbac import get_roles_by_names
 
@@ -49,6 +50,12 @@ async def create_user(
     db: Annotated[AsyncSession, Depends(get_db)],
     bg: BackgroundTasks,
 ) -> User:
+    # Until we know an Instagram owner's own email, they could invite themselves and end up with two logins.
+    if needs_email(actor):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Add your own email first, then invite staff")
+    refuse_plus_address(str(body.email))
+    if await find_login(db, str(body.email)):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
     roles = await get_roles_by_names(db, [body.role])
     if not roles:
         raise HTTPException(
@@ -70,13 +77,8 @@ async def create_user(
         await db.flush()
     except IntegrityError:
         await db.rollback()
-        clash = (await db.execute(select(User.tenant_id).where(User.email == str(body.email)))).first()
-        if clash is None:
-            detail = f"The username '{body.username}' is already taken"
-        elif clash[0] == tenant.id:
-            detail = f"{body.email} is already on your team"
-        else:
-            detail = f"{body.email} is already registered to another account. Use a different email."
+        # The email was free a moment ago: another invite just took it, or it is the username.
+        detail = EMAIL_TAKEN if await find_login(db, str(body.email)) else f"The username '{body.username}' is already taken"
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
     await record_audit(
@@ -185,10 +187,7 @@ async def delete_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The owner cannot be removed")
 
     old_email = target.email
-    target.status = "deleted"
-    target.password_hash = None
-    target.username = None
-    target.email = f"deleted+{target.id}@removed.invalid"  # unique column: free the address for reuse
+    retire_login(target)
     await record_audit(
         db,
         tenant_id=tenant.id,

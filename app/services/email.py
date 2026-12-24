@@ -47,6 +47,20 @@ async def send_verification_email(to: str, name: str, token: str) -> None:
     )
 
 
+async def send_owner_email_link(to: str, tenant_name: str, token: str, replaces_staff: bool) -> None:
+    """An owner who signed up with Instagram adds this address to their own login."""
+    link = f"{settings.frontend_url.rstrip('/')}/verify?owner={token}"
+    staff = "This address is a staff login there today. Confirming replaces it with the owner login.\n\n" if replaces_staff else ""
+    await send_email(
+        to,
+        "Confirm your email for Sanchar",
+        f"Hi,\n\nThe owner of {tenant_name} on Sanchar wants to log in with this email address.\n\n{staff}"
+        f"If that is you, confirm it here:\n\n{link}\n\n"
+        f"This link expires in {settings.email_verify_expire_hours} hours. "
+        "If it wasn't you, ignore this email and nothing changes.\n",
+    )
+
+
 async def send_signup_notice(how: str, name: str, who: str, business: str = "") -> None:
     """Tells the operator someone just signed up (SIGNUP_NOTIFY_EMAIL). Never includes a password."""
     if not settings.signup_notify_email:
