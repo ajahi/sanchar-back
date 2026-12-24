@@ -897,23 +897,35 @@ async def _after_login(account_id: uuid.UUID) -> None:
     await _backfill(account_id)
 
 
-# Same look as the frontend's preloader (next-app: src/components/Loader.tsx, Loader.module.css, SancharLogo.tsx): change
+# Same look as the frontend's preloader (next-app: src/components/Loader.tsx and Loader.module.css, explained there): change
 # both together. The browser keeps this page painted while /finish works.
 _FINISH_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sanchar</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>
 body{margin:0;position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#FAF3E0;color:#2A211B}
-svg{width:96px;height:96px;color:#CC3316}
+svg{width:96px;height:96px;color:#CC3316;overflow:visible}
 p{margin:0;font:600 14px/20px Archivo,system-ui,sans-serif}
-.flag{transform-origin:385px 230px;animation:flag 1.8s ease-in-out infinite}
-@keyframes flag{0%,15%{transform:rotate(0deg) scaleX(1)}40%,65%{transform:rotate(-90deg) scaleX(1.45)}90%,100%{transform:rotate(0deg) scaleX(1)}}
-@media (prefers-reduced-motion:reduce){.flag{animation:none}}
+.jump,.bend,.box,.flag{animation:2.6s infinite}
+.jump{animation-name:jump}
+.bend{animation-name:bend}
+.box{transform-origin:340px 430px;animation-name:squash}
+.flag{transform-origin:385px 230px;animation-name:flag}
+@keyframes bend{0%,6%{transform:rotate(0deg);animation-timing-function:cubic-bezier(0.4,0,0.3,1)}15%{transform:rotate(calc(var(--b) * 34deg));animation-timing-function:cubic-bezier(0.5,0,0.9,0.6)}19%{transform:rotate(0deg);animation-timing-function:ease-out}24%{transform:rotate(calc(var(--b) * 18deg));animation-timing-function:ease-in-out}29%{transform:rotate(calc(var(--b) * 6deg));animation-timing-function:cubic-bezier(0.1,0.7,0.4,1)}37%{transform:rotate(calc(var(--b) * 54deg));animation-timing-function:linear}43%{transform:rotate(calc(var(--b) * 60deg));animation-timing-function:cubic-bezier(0.5,0,0.9,0.6)}48%{transform:rotate(0deg);animation-timing-function:ease-out}57%{transform:rotate(calc(var(--b) * 36deg));animation-timing-function:ease-in-out}66%{transform:rotate(calc(var(--b) * 8deg));animation-timing-function:cubic-bezier(0.1,0.7,0.4,1)}72%{transform:rotate(calc(var(--b) * 50deg));animation-timing-function:cubic-bezier(0.4,0,0.3,1)}81%,100%{transform:rotate(0deg)}}
+@keyframes jump{0%,18%{transform:translateY(0);animation-timing-function:cubic-bezier(0.33,0.67,0.67,1)}24%{transform:translateY(-55px);animation-timing-function:cubic-bezier(0.33,0,0.67,0.33)}30%,47%{transform:translateY(0);animation-timing-function:cubic-bezier(0.33,0.67,0.67,1)}57%{transform:translateY(-185px);animation-timing-function:cubic-bezier(0.33,0,0.67,0.33)}67%,100%{transform:translateY(0)}}
+@keyframes squash{0%,6%{transform:rotate(0deg) scale(1,1);animation-timing-function:cubic-bezier(0.4,0,0.3,1)}15%{transform:rotate(3deg) scale(1.04,0.94);animation-timing-function:ease-in}20%{transform:rotate(-2deg) scale(0.97,1.05);animation-timing-function:ease-out}24%{transform:rotate(0deg) scale(1,1);animation-timing-function:ease-in}29%{transform:rotate(0deg) scale(0.99,1.02);animation-timing-function:ease-out}37%{transform:rotate(5deg) scale(1.08,0.89);animation-timing-function:linear}43%{transform:rotate(7deg) scale(1.11,0.85);animation-timing-function:ease-in}49%{transform:rotate(-6deg) scale(0.91,1.14);animation-timing-function:ease-out}57%{transform:rotate(-5deg) scale(1,1);animation-timing-function:ease-in}66%{transform:rotate(2deg) scale(0.95,1.07);animation-timing-function:ease-out}72%{transform:rotate(3deg) scale(1.13,0.82);animation-timing-function:ease-in-out}80%{transform:rotate(-1.5deg) scale(0.97,1.05);animation-timing-function:ease-in-out}87%{transform:rotate(0deg) scale(1.01,0.99);animation-timing-function:ease-in-out}93%,100%{transform:rotate(0deg) scale(1,1)}}
+@keyframes flag{0%,6%{transform:rotate(0deg) scaleX(1);animation-timing-function:ease-in-out}15%{transform:rotate(6deg) scaleX(1);animation-timing-function:ease-in-out}22%{transform:rotate(-28deg) scaleX(1.1);animation-timing-function:ease-in-out}30%{transform:rotate(5deg) scaleX(1);animation-timing-function:ease-in-out}43%{transform:rotate(13deg) scaleX(1);animation-timing-function:cubic-bezier(0.5,0,0.9,0.6)}53%{transform:rotate(-106deg) scaleX(1.45);animation-timing-function:ease-in-out}61%{transform:rotate(-82deg) scaleX(1.45);animation-timing-function:ease-in-out}67%{transform:rotate(-94deg) scaleX(1.45);animation-timing-function:ease-out}72%{transform:rotate(-70deg) scaleX(1.45);animation-timing-function:ease-in-out}78%{transform:rotate(-96deg) scaleX(1.45);animation-timing-function:ease-in-out}83%{transform:rotate(-90deg) scaleX(1.45);animation-timing-function:ease-in}91%{transform:rotate(8deg) scaleX(1);animation-timing-function:ease-in-out}96%,100%{transform:rotate(0deg) scaleX(1)}}
+@media (prefers-reduced-motion:reduce){.jump,.bend,.box,.flag{animation:none}}
 </style></head><body role="status">
-<svg viewBox="0 0 600 600" fill="none" stroke="currentColor" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-<path d="M345 430V550M395 430V550" stroke-width="24"/>
+<svg viewBox="0 0 600 600" fill="none" stroke="currentColor" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="jump">
+<g class="bend" style="--b:-1;transform-origin:395px 550px"><path d="M395 550V490" stroke-width="24"/>
+<g class="bend" style="--b:2;transform-origin:395px 490px"><path d="M395 490V430" stroke-width="24"/></g></g>
+<g class="bend" style="--b:-1;transform-origin:345px 550px"><path d="M345 550V490" stroke-width="24"/>
+<g class="bend" style="--b:2;transform-origin:345px 490px"><path d="M345 490V430" stroke-width="24"/>
+<g class="bend" style="--b:-1;transform-origin:345px 430px"><g class="box">
 <path d="M120 430V230C120 145 195 125 290 125L490 155C540 165 560 205 560 260V430Z" fill="currentColor" fill-opacity=".04"/>
 <path d="M120 430V230C120 145 195 125 290 125L310 145V430Z"/>
 <g fill="currentColor" stroke="none"><rect x="155" y="240" width="95" height="24" rx="12"/><circle cx="385" cy="230" r="22"/>
-<path class="flag" d="M385 218H515V288H465V242H385Z"/></g></svg>
+<path class="flag" d="M385 218H515V288H465V242H385Z"/></g></g></g></g></g>
+</g></svg>
 <p>Loading Sanchar…</p>
 <script>setTimeout(function(){location.replace("finish?__QS__")},50)</script></body></html>"""
 
